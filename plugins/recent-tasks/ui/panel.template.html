@@ -11,14 +11,19 @@
   /* 颜色优先用宿主下发的主题变量（握手后写入 :root）；握手完成前或变量缺失时用两套回退值，由 data-theme 切换。
      回退取值与仓库内其他本地插件（subtask-panel）保持一致。 */
   :root { color-scheme: light dark; --fb-bg: #ffffff; --fb-hover: #eceef1; --fb-fg: #1f2328; --fb-subtle: #6a737d;
-    --fb-border: #d8dce1; --fb-info: #1f6feb; --fb-warning: #9a6700; --fb-brand: #1f6feb; }
+    --fb-border: #d8dce1; --fb-border-strong: #aeb6bf; --fb-info: #1f6feb; --fb-warning: #9a6700; --fb-brand: #1f6feb; }
   [data-theme="dark"] { --fb-bg: #1b1d21; --fb-hover: #2a2e35; --fb-fg: #e8eaed; --fb-subtle: #9aa0a8;
-    --fb-border: #33373e; --fb-info: #6ea8fe; --fb-warning: #d4a72c; --fb-brand: #5b9cf8; }
+    --fb-border: #33373e; --fb-border-strong: #5b6169; --fb-info: #6ea8fe; --fb-warning: #d4a72c; --fb-brand: #5b9cf8; }
   :root { --bg: var(--color-background-primary, var(--fb-bg)); --hover: var(--color-background-ghost, var(--fb-hover));
     --fg: var(--color-foreground, var(--fb-fg)); --subtle: var(--color-foreground-subtle, var(--fb-subtle));
-    --border: var(--color-border-primary, var(--fb-border)); --info: var(--color-text-info, var(--fb-info));
+    --border: var(--color-border-primary, var(--fb-border));
+    /* 次级边框：宿主投影里对应 --color-border-hover，比 --color-border-primary 深一档，
+       空心状态点用它才看得见。 */
+    --border-strong: var(--color-border-secondary, var(--fb-border-strong));
+    --info: var(--color-text-info, var(--fb-info));
     --warning: var(--color-text-warning, var(--fb-warning)); --brand: var(--color-primary, var(--fb-brand));
-    --blue: var(--color-icon-blue, var(--fb-info));
+    /* 实心点的蓝：宿主没投影 --color-icon-blue，用信息色兜底。 */
+    --blue: var(--color-icon-blue, var(--color-text-info, var(--fb-info)));
     --brand-fg: var(--color-primary-foreground, #ffffff); --font: var(--font-sans, -apple-system, "Segoe UI", "PingFang SC", sans-serif); }
   * { box-sizing: border-box; } html, body { height: 100%; }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.5 var(--font); display: flex; flex-direction: column; }
@@ -45,11 +50,12 @@
   /* 正在打开的行：等待期间压暗并禁止再次点击，避免连点把等待叠加。 */
   .row.opening { opacity: 0.6; pointer-events: none; }
   .row-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  /* 行首的状态点：未读是实心蓝点，已读是空心点（与桌面侧栏同一个颜色变量）。
-     两行都在行首留同样宽的槽位，标题与下一行的目录名才左右对齐。 */
+  /* 行首的状态点：未读是实心蓝点，已读是空心点。
+     两行都在行首留同样宽的槽位，标题与下一行的目录名才左右对齐。
+     空心点用次级边框色（比普通边框深一档），太浅会看不见。 */
   .row-dot { flex: none; width: 12px; display: flex; align-items: center; justify-content: center; }
   .dot-unread { width: 7px; height: 7px; border-radius: 50%; background: var(--blue); }
-  .dot-read { width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--border); background: transparent; }
+  .dot-read { width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--border-strong); background: transparent; }
   .row-title { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row-meta { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 12px; color: var(--subtle); overflow: hidden; }
   /* 目录名：跨项目时它是分辨「这条属于哪个项目」的唯一依据，用前景色区分于次要信息。 */
