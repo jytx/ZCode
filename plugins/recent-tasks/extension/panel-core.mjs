@@ -43,7 +43,7 @@
       needGrant: "需要授权后才能读取任务列表。", grant: "授权", listFailed: "任务列表暂时读不到（{code}）。",
       retry: "重试", staleExtension: "扩展代码还是旧版本，请重启 ZCode 后再打开本面板。",
       noStateResource: "没有找到任务列表数据，请重启 ZCode 后再打开本面板。", bridgeFailed: "面板没有连上宿主：{detail}",
-      unread: "未读",
+      unread: "未读", read: "已读",
     },
     en: {
       title: "Recent tasks", search: "Search titles or folders", showArchived: "Show archived", count: "{n} tasks",
@@ -54,7 +54,7 @@
       staleExtension: "The extension is still running an old version. Restart ZCode and reopen this panel.",
       noStateResource: "The task list data was not found. Restart ZCode and reopen this panel.",
       bridgeFailed: "The panel could not reach the host: {detail}",
-      unread: "Unread",
+      unread: "Unread", read: "Read",
     },
   };
 
@@ -64,8 +64,10 @@
   function t(key, values) {
     // 视图模型还没读到时（扩展进程是旧版本），语言以宿主桥给的为准，兜底文案才有正确的语言。
     const locale = state.model?.locale ?? window.zcode?.locale;
-    const strings = state.model?.strings ?? FALLBACK_STRINGS[normalizeLocale(locale)];
-    const template = strings[key] ?? key;
+    const fallback = FALLBACK_STRINGS[normalizeLocale(locale)];
+    // 视图模型缺这个键时也要落到页面兜底：旧版扩展进程的文案表比页面少，
+    // 直接退回键名会让界面冒出一串英文。
+    const template = state.model?.strings?.[key] ?? fallback[key] ?? key;
     return values ? template.replace(/\{(\w+)\}/g, (_match, name) => values[name] ?? "") : template;
   }
   /**

@@ -203,7 +203,7 @@ export const model = (options) => {
     strings: options?.strings ?? {
       title: "最近任务", search: "搜索标题或目录", showArchived: "显示已归档", groupByProject: "按项目", groupByTime: "按时间",
       count: "{n} 个任务", more: "还有 {n} 条", opening: "打开中…", groupCount: "{n} 个", untitled: "未命名任务", pinned: "置顶", remote: "远程", offline: "离线",
-      unseen: "有新进展", unread: "未读", lastOpened: "上次看的", running: "运行中", attention: "待处理", opening: "正在打开…", justNow: "刚刚",
+      unseen: "有新进展", unread: "未读", read: "已读", lastOpened: "上次看的", running: "运行中", attention: "待处理", justNow: "刚刚",
       connecting: "正在读取任务列表…", emptyTitle: "没有任务", emptyHint: "新任务会自动出现在这里。", noMatch: "没有匹配的任务",
       truncated: "任务较多，只列出最近的一部分。", needGrant: "需要授权后才能读取任务列表，并从中跳转到任务。", grant: "授权",
       listFailed: "任务列表暂时读不到（{code}）。", retry: "重试", grantDenied: "没有完成授权，任务列表仍不可用。",
@@ -252,11 +252,14 @@ export const titles = (doc) => {
     return title ? title.textContent : "";
   });
 };
-/** 某一行有没有未读蓝点。 @param {any} doc @param {number} index @returns {boolean} */
-export const hasUnreadDot = (doc, index) => {
-  // 标题行的第一个子元素是未读槽位，蓝点画在槽位里（没有蓝点时槽位是空的）。
+/** 某一行行首的状态点：未读实心、已读空心。 @param {any} doc @param {number} index @returns {"unread" | "read" | null} */
+export const dotKind = (doc, index) => {
   const slot = element(doc, "list").children[0].children[index].children[0].children[0];
-  return slot.children.some((child) => child.className === "dot-unread");
+  const mark = slot.children[0];
+  if (!mark) return null;
+  if (mark.className === "dot-unread") return "unread";
+  if (mark.className === "dot-read") return "read";
+  return null;
 };
 /** 提示条当前显示的文字；整条隐藏时为 null。 @param {any} doc */
 export const noticeText = (doc) => (element(doc, "notice").hidden ? null : element(doc, "notice-text").textContent);

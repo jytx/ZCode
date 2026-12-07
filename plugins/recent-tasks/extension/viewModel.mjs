@@ -99,6 +99,7 @@ const TEXTS = {
   offline: { zh: "离线", en: "Offline" },
   unseen: { zh: "有新进展", en: "Updated" },
   unread: { zh: "未读", en: "Unread" },
+  read: { zh: "已读", en: "Read" },
   lastOpened: { zh: "上次看的", en: "Last opened" },
   running: { zh: "运行中", en: "Running" },
   attention: { zh: "待处理", en: "Needs attention" },

@@ -45,10 +45,11 @@
   /* 正在打开的行：等待期间压暗并禁止再次点击，避免连点把等待叠加。 */
   .row.opening { opacity: 0.6; pointer-events: none; }
   .row-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  /* 未读蓝点：与桌面侧栏同一个颜色变量（--color-icon-blue）。固定宽度的槽位保证
-     有无未读时标题的起始位置一致，列表不会因蓝点出现与否而左右跳动。 */
+  /* 行首的状态点：未读是实心蓝点，已读是空心点（与桌面侧栏同一个颜色变量）。
+     两行都在行首留同样宽的槽位，标题与下一行的目录名才左右对齐。 */
   .row-dot { flex: none; width: 12px; display: flex; align-items: center; justify-content: center; }
   .dot-unread { width: 7px; height: 7px; border-radius: 50%; background: var(--blue); }
+  .dot-read { width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--border); background: transparent; }
   .row-title { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row-meta { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 12px; color: var(--subtle); overflow: hidden; }
   /* 目录名：跨项目时它是分辨「这条属于哪个项目」的唯一依据，用前景色区分于次要信息。 */

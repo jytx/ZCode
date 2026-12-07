@@ -9,8 +9,8 @@ import {
   PAGE_TEMPLATE,
   TASKS_URI,
   denied,
+  dotKind,
   element,
-  hasUnreadDot,
   model,
   mount,
   noticeText,
@@ -48,7 +48,9 @@ const cases = [
     assert.equal(noticeText(doc), null);
   }],
 
-  ["未读任务在标题前标出蓝点，已读的不标", async () => {
+  ["未读是实心蓝点，已读是空心点，两行左对齐", async () => {
+    // 回归：蓝点曾经在标题前留固定宽度的空槽位，标题整体右移，和下一行的目录名对不齐。
+    // 现在行首是状态点（未读实心、已读空心），两行都留同样宽的槽位，标题与目录名对齐。
     const { doc } = await mount({
       model: model({
         flat: [
@@ -58,11 +60,11 @@ const cases = [
       }),
       tools: {},
     });
-    assert.equal(hasUnreadDot(doc, 0), true, "未读的行要有蓝点");
-    assert.equal(hasUnreadDot(doc, 1), false, "已读的行不标蓝点");
-    // 槽位固定宽度：有无蓝点时标题的起始位置一致。
+    assert.equal(dotKind(doc, 0), "unread", "未读的行是实心点");
+    assert.equal(dotKind(doc, 1), "read", "已读的行是空心点");
+    // 两行行首都留同样宽的槽位。
     assert.equal(rowAt(doc, 0).children[0].children[0].className, "row-dot");
-    assert.equal(rowAt(doc, 1).children[0].children[0].className, "row-dot");
+    assert.equal(rowAt(doc, 0).children[1].children[0].className, "row-dot");
   }],
 
   ["每行显示所属工作区的目录名", async () => {
@@ -75,8 +77,10 @@ const cases = [
       }),
       tools: {},
     });
-    assert.equal(rowAt(doc, 0).children[1].children[0].textContent, "shop-api");
-    assert.equal(rowAt(doc, 1).children[1].children[0].textContent, "web-console");
+    // 次要行开头是等宽的空槽，目录名落在槽位之后，与标题左对齐。
+    assert.equal(rowAt(doc, 0).children[1].children[0].className, "row-dot");
+    assert.equal(rowAt(doc, 0).children[1].children[1].textContent, "shop-api");
+    assert.equal(rowAt(doc, 1).children[1].children[1].textContent, "web-console");
   }],
 
   ["未授权：提示条显示授权入口，列表区不显示误导性空态", async () => {

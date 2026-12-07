@@ -40,24 +40,32 @@
   }
 
   // ---------------------------------------------------------------- 渲染
+  /**
+   * 行首的状态点：未读是实心蓝点，已读是空心点。
+   * 两行（标题、次要信息）都在行首留同样宽的槽位，标题与目录名才左右对齐。
+   * @param {import("./panel-core.mjs").Task} task
+   * @returns {HTMLElement}
+   */
+  function renderDotSlot(task) {
+    const slot = el("span", "row-dot", null);
+    const mark = el("span", task.unread ? "dot-unread" : "dot-read", null);
+    mark.title = t(task.unread ? "unread" : "read");
+    slot.appendChild(mark);
+    return slot;
+  }
+
   /** 渲染一行任务。 @param {import("./panel-core.mjs").Task} task @returns {HTMLLIElement} */
   function renderRow(task) {
     const row = el("li", "row", null);
     row.dataset.sessionId = task.sessionId;
     const tags = taskTags(task);
     const head = el("span", "row-head", null);
-    // 未读蓝点：与桌面侧栏同一份未读标记（宿主 tasks-index 的 unreadAt）。
-    // 放在标题前的固定槽位里，有无未读时标题的起始位置一致。
-    const slot = el("span", "row-dot", null);
-    if (task.unread) {
-      const mark = el("span", "dot-unread", null);
-      mark.title = t("unread");
-      slot.appendChild(mark);
-    }
-    head.appendChild(slot);
+    head.appendChild(renderDotSlot(task));
     head.appendChild(el("span", "row-title", task.title || t("untitled")));
     for (const tag of tags.head) head.appendChild(tag);
     const meta = el("span", "row-meta", null);
+    // 次要行先放一个等宽的空槽，目录名才和标题左对齐。
+    meta.appendChild(el("span", "row-dot", null));
     // 目录名放在次要行开头：跨项目时这是分辨「这条属于哪个项目」的唯一依据。
     if (task.workspaceLabel) meta.appendChild(el("span", "workspace", task.workspaceLabel));
     // 正在打开的行给出等待提示：宿主那边的打开要一秒多，没有反馈像是没点上。

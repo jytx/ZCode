@@ -45,10 +45,11 @@
   /* 正在打开的行：等待期间压暗并禁止再次点击，避免连点把等待叠加。 */
   .row.opening { opacity: 0.6; pointer-events: none; }
   .row-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  /* 未读蓝点：与桌面侧栏同一个颜色变量（--color-icon-blue）。固定宽度的槽位保证
-     有无未读时标题的起始位置一致，列表不会因蓝点出现与否而左右跳动。 */
+  /* 行首的状态点：未读是实心蓝点，已读是空心点（与桌面侧栏同一个颜色变量）。
+     两行都在行首留同样宽的槽位，标题与下一行的目录名才左右对齐。 */
   .row-dot { flex: none; width: 12px; display: flex; align-items: center; justify-content: center; }
   .dot-unread { width: 7px; height: 7px; border-radius: 50%; background: var(--blue); }
+  .dot-read { width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--border); background: transparent; }
   .row-title { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row-meta { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 12px; color: var(--subtle); overflow: hidden; }
   /* 目录名：跨项目时它是分辨「这条属于哪个项目」的唯一依据，用前景色区分于次要信息。 */
@@ -114,7 +115,7 @@
       needGrant: "需要授权后才能读取任务列表。", grant: "授权", listFailed: "任务列表暂时读不到（{code}）。",
       retry: "重试", staleExtension: "扩展代码还是旧版本，请重启 ZCode 后再打开本面板。",
       noStateResource: "没有找到任务列表数据，请重启 ZCode 后再打开本面板。", bridgeFailed: "面板没有连上宿主：{detail}",
-      unread: "未读",
+      unread: "未读", read: "已读",
     },
     en: {
       title: "Recent tasks", search: "Search titles or folders", showArchived: "Show archived", count: "{n} tasks",
@@ -125,7 +126,7 @@
       staleExtension: "The extension is still running an old version. Restart ZCode and reopen this panel.",
       noStateResource: "The task list data was not found. Restart ZCode and reopen this panel.",
       bridgeFailed: "The panel could not reach the host: {detail}",
-      unread: "Unread",
+      unread: "Unread", read: "Read",
     },
   };
 
@@ -135,8 +136,10 @@
   function t(key, values) {
     // 视图模型还没读到时（扩展进程是旧版本），语言以宿主桥给的为准，兜底文案才有正确的语言。
     const locale = state.model?.locale ?? window.zcode?.locale;
-    const strings = state.model?.strings ?? FALLBACK_STRINGS[normalizeLocale(locale)];
-    const template = strings[key] ?? key;
+    const fallback = FALLBACK_STRINGS[normalizeLocale(locale)];
+    // 视图模型缺这个键时也要落到页面兜底：旧版扩展进程的文案表比页面少，
+    // 直接退回键名会让界面冒出一串英文。
+    const template = state.model?.strings?.[key] ?? fallback[key] ?? key;
     return values ? template.replace(/\{(\w+)\}/g, (_match, name) => values[name] ?? "") : template;
   }
   /**
@@ -298,24 +301,32 @@
   }
 
   // ---------------------------------------------------------------- 渲染
+  /**
+   * 行首的状态点：未读是实心蓝点，已读是空心点。
+   * 两行（标题、次要信息）都在行首留同样宽的槽位，标题与目录名才左右对齐。
+   * @param {import("./panel-core.mjs").Task} task
+   * @returns {HTMLElement}
+   */
+  function renderDotSlot(task) {
+    const slot = el("span", "row-dot", null);
+    const mark = el("span", task.unread ? "dot-unread" : "dot-read", null);
+    mark.title = t(task.unread ? "unread" : "read");
+    slot.appendChild(mark);
+    return slot;
+  }
+
   /** 渲染一行任务。 @param {import("./panel-core.mjs").Task} task @returns {HTMLLIElement} */
   function renderRow(task) {
     const row = el("li", "row", null);
     row.dataset.sessionId = task.sessionId;
     const tags = taskTags(task);
     const head = el("span", "row-head", null);
-    // 未读蓝点：与桌面侧栏同一份未读标记（宿主 tasks-index 的 unreadAt）。
-    // 放在标题前的固定槽位里，有无未读时标题的起始位置一致。
-    const slot = el("span", "row-dot", null);
-    if (task.unread) {
-      const mark = el("span", "dot-unread", null);
-      mark.title = t("unread");
-      slot.appendChild(mark);
-    }
-    head.appendChild(slot);
+    head.appendChild(renderDotSlot(task));
     head.appendChild(el("span", "row-title", task.title || t("untitled")));
     for (const tag of tags.head) head.appendChild(tag);
     const meta = el("span", "row-meta", null);
+    // 次要行先放一个等宽的空槽，目录名才和标题左对齐。
+    meta.appendChild(el("span", "row-dot", null));
     // 目录名放在次要行开头：跨项目时这是分辨「这条属于哪个项目」的唯一依据。
     if (task.workspaceLabel) meta.appendChild(el("span", "workspace", task.workspaceLabel));
     // 正在打开的行给出等待提示：宿主那边的打开要一秒多，没有反馈像是没点上。
