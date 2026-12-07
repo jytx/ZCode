@@ -15,6 +15,42 @@
    * 命中通常很少，所以这个上限不影响「搜得到」，只影响「一次铺多少」。
    */
   const RENDER_LIMIT = 100;
+  /** 时间桶的固定顺序：今天、3 天前、上月。空桶不显示。 */
+  const BUCKET_ORDER = ["today", "recent", "older"];
+  /**
+   * 取一行的时间桶。
+   *
+   * 正常路径用扩展进程算好的 bucket（扩展进程是旧版本时这个字段还没有）；
+   * 旧版本下用行里的更新时间自己算一次兜底，算法与扩展侧一致：本地时区的今天零点，
+   * 往前 72 小时算第二档，再早的都算第三档。
+   * @param {import("./panel-core.mjs").Task} task
+   * @returns {string}
+   */
+  function bucketOf(task) {
+    if (typeof task.bucket === "string") return task.bucket;
+    const stamp = Date.parse(task.updatedAt ?? "");
+    if (!Number.isFinite(stamp)) return "older";
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const todayStart = startOfToday.getTime();
+    if (stamp >= todayStart) return "today";
+    return stamp >= todayStart - 3 * 24 * 60 * 60 * 1000 ? "recent" : "older";
+  }
+  /**
+   * 按时间桶分组，保持桶的固定顺序。
+   * @param {import("./panel-core.mjs").Task[]} tasks
+   * @returns {{key: string, tasks: import("./panel-core.mjs").Task[]}[]}
+   */
+  function groupTasks(tasks) {
+    /** @type {Map<string, import("./panel-core.mjs").Task[]>} */
+    const groups = new Map(BUCKET_ORDER.map((key) => [key, []]));
+    for (const task of tasks) {
+      const bucket = bucketOf(task);
+      const key = BUCKET_ORDER.includes(bucket) ? bucket : "older";
+      groups.get(key).push(task);
+    }
+    return BUCKET_ORDER.map((key) => ({ key, tasks: groups.get(key) })).filter((group) => group.tasks.length > 0);
+  }
   /** 取页面元素。 @param {string} id @returns {HTMLElement} */
   const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
@@ -111,6 +147,7 @@
     document.title = t("title");
     document.documentElement.lang = model?.locale?.startsWith("zh") ? "zh-CN" : "en";
     $("heading").textContent = t("title");
+    $("grouped-label").textContent = t("grouped");
     $("search").placeholder = t("search");
     $("archived-label").textContent = t("showArchived");
     renderNotice(currentNotice());
@@ -129,7 +166,22 @@
       return;
     }
     const list = el("ul", "", null);
-    for (const task of visible) list.appendChild(renderRow(task));
+    if (state.grouped) {
+      // 分组视图：组头 + 组内任务行。分组只改变渲染结构，不影响每行的点击行为。
+      for (const group of groupTasks(visible)) {
+        const item = el("li", "group", null);
+        const groupHead = el("div", "group-head", null);
+        groupHead.appendChild(el("span", "group-name", t(group.key)));
+        groupHead.appendChild(el("span", "group-count", String(group.tasks.length)));
+        item.appendChild(groupHead);
+        const inner = el("ul", "", null);
+        for (const task of group.tasks) inner.appendChild(renderRow(task));
+        item.appendChild(inner);
+        list.appendChild(item);
+      }
+    } else {
+      for (const task of visible) list.appendChild(renderRow(task));
+    }
     $("list").replaceChildren(list);
   }
 
@@ -161,6 +213,7 @@
   function start() {
     $("search").addEventListener("input", () => { state.query = $("search").value; render(); });
     $("archived").addEventListener("change", () => { state.showArchived = $("archived").checked; render(); });
+    $("grouped").addEventListener("change", () => { state.grouped = $("grouped").checked; render(); });
     $("notice-action").addEventListener("click", async () => {
       try {
         const data = await rt.call("requestGrant", {});

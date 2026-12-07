@@ -64,5 +64,7 @@ check_line_count() {
   node "$PLUGIN_ROOT/scripts/smoke-test.mjs"
   echo "--- 冒烟测试（面板页面）"
   node "$PLUGIN_ROOT/scripts/page-smoke.mjs"
+  echo "--- 冒烟测试（面板页面：搜索与列表规模）"
+  node "$PLUGIN_ROOT/scripts/page-filter-smoke.mjs"
   echo "[$(date '+%F %T')] 全部通过"
 } 2>&1 | tee "$LOG_FILE"

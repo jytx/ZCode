@@ -23,7 +23,7 @@ for (const [index, source] of PAGE_SCRIPTS.entries()) {
 /** 视图模型资源的 URI。 */
 export const TASKS_URI = "ui://recent-tasks@smoke/state";
 /** 页面里带 id 的元素。 */
-const PAGE_IDS = ["heading", "search", "archived", "archived-label", "count", "mode", "notice", "notice-text", "notice-action", "list"];
+const PAGE_IDS = ["heading", "search", "archived", "archived-label", "count", "mode", "notice", "notice-text", "notice-action", "list", "grouped", "grouped-label"];
 
 // ---------------------------------------------------------------------------
 // 桩
@@ -182,6 +182,7 @@ export const row = (sessionId, title, status, extra) => ({
   title,
   status,
   timeText: "1 分钟前",
+  bucket: "today",
   pinned: false,
   archived: false,
   unread: false,
@@ -202,7 +203,9 @@ export const model = (options) => {
   return {
     strings: options?.strings ?? {
       title: "最近任务", search: "搜索标题或目录", showArchived: "显示已归档", groupByProject: "按项目", groupByTime: "按时间",
-      count: "{n} 个任务", more: "还有 {n} 条", opening: "打开中…", groupCount: "{n} 个", untitled: "未命名任务", pinned: "置顶", remote: "远程", offline: "离线",
+      count: "{n} 个任务", more: "还有 {n} 条", opening: "打开中…", grouped: "分组显示",
+      today: "今天", recent: "3天前", older: "上月",
+      groupCount: "{n} 个", untitled: "未命名任务", pinned: "置顶", remote: "远程", offline: "离线",
       unseen: "有新进展", unread: "未读", read: "已读", lastOpened: "上次看的", running: "运行中", attention: "待处理", justNow: "刚刚",
       connecting: "正在读取任务列表…", emptyTitle: "没有任务", emptyHint: "新任务会自动出现在这里。", noMatch: "没有匹配的任务",
       truncated: "任务较多，只列出最近的一部分。", needGrant: "需要授权后才能读取任务列表，并从中跳转到任务。", grant: "授权",
@@ -265,3 +268,23 @@ export const dotKind = (doc, index) => {
 export const noticeText = (doc) => (element(doc, "notice").hidden ? null : element(doc, "notice-text").textContent);
 /** @param {{calls: Array<[string, unknown]>}} page @param {string} name */
 export const toolCalls = (page, name) => page.calls.filter(([kind, target]) => kind === "callTool" && target === name);
+
+/**
+ * 跑一组页面用例并输出统计。用例定义在各个 *-smoke.mjs 里，共用这里的执行与输出。
+ * @param {Array<[string, () => Promise<void>]>} cases
+ * @returns {Promise<void>}
+ */
+export async function runCases(cases) {
+  let failed = 0;
+  for (const [name, run] of cases) {
+    try {
+      await run();
+      console.log(`通过  ${name}`);
+    } catch (error) {
+      failed += 1;
+      console.log(`失败  ${name}\n${error instanceof Error ? error.stack : String(error)}`);
+    }
+  }
+  console.log(`\n共 ${cases.length} 项，${cases.length - failed} 项通过，${failed} 项失败`);
+  process.exitCode = failed === 0 ? 0 : 1;
+}
