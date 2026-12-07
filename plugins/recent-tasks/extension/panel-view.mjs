@@ -60,6 +60,11 @@
     const meta = el("span", "row-meta", null);
     // 目录名放在次要行开头：跨项目时这是分辨「这条属于哪个项目」的唯一依据。
     if (task.workspaceLabel) meta.appendChild(el("span", "workspace", task.workspaceLabel));
+    // 正在打开的行给出等待提示：宿主那边的打开要一秒多，没有反馈像是没点上。
+    if (state.openingSessionId === task.sessionId) {
+      row.classList.add("opening");
+      meta.appendChild(el("span", "tag tag-info", t("opening")));
+    }
     for (const tag of tags.meta) meta.appendChild(tag);
     row.append(head, meta);
     return row;
@@ -121,11 +126,26 @@
   }
 
   // ---------------------------------------------------------------- 事件
-  /** 列表区的点击：点一行就打开它。 @param {MouseEvent} event */
+  /**
+   * 列表区的点击：点一行就打开它。
+   *
+   * 同一时刻只允许一条在打开：宿主那边的打开要一秒多（它每次都要全量读一遍项目树），
+   * 连点只会把等待叠加得更久，还会让导航互相顶掉。
+   * @param {MouseEvent} event
+   */
   async function onListClick(event) {
     const target = /** @type {HTMLElement} */ (event.target);
     const sessionId = target.closest("[data-session-id]")?.dataset.sessionId;
-    if (sessionId) await rt.openTask(sessionId);
+    if (!sessionId) return;
+    if (state.openingSessionId === sessionId) return;
+    state.openingSessionId = sessionId;
+    render();
+    try {
+      await rt.openTask(sessionId);
+    } finally {
+      state.openingSessionId = "";
+      render();
+    }
   }
 
   // ---------------------------------------------------------------- 启动

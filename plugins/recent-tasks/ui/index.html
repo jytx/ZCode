@@ -42,6 +42,8 @@
   ul { list-style: none; margin: 0; padding: 0; }
   .row { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
   .row:hover, .row:focus-visible { background: var(--hover); outline: none; }
+  /* 正在打开的行：等待期间压暗并禁止再次点击，避免连点把等待叠加。 */
+  .row.opening { opacity: 0.6; pointer-events: none; }
   .row-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
   /* 未读蓝点：与桌面侧栏同一个颜色变量（--color-icon-blue）。固定宽度的槽位保证
      有无未读时标题的起始位置一致，列表不会因蓝点出现与否而左右跳动。 */
@@ -87,6 +89,8 @@
     /** @type {ViewModel | null} */ model: null,
     query: "", showArchived: false,
     /** @type {Notice | null} */ notice: null,
+    /** 正在打开的任务 id；空串表示当前没有。同一时刻只允许一条在打开。 */
+    openingSessionId: "",
   };
   /** 视图模型资源的 URI，握手后从 resources/list 里找出来。 @type {string | null} */ let stateUri = null;
   /**
@@ -105,7 +109,7 @@
   const FALLBACK_STRINGS = {
     zh: {
       title: "最近任务", search: "搜索标题或目录", showArchived: "显示已归档", count: "{n} 个任务",
-      more: "还有 {n} 条", untitled: "未命名任务", running: "运行中", attention: "待处理", connecting: "正在读取任务列表…",
+      more: "还有 {n} 条", opening: "打开中…", untitled: "未命名任务", running: "运行中", attention: "待处理", connecting: "正在读取任务列表…",
       emptyTitle: "没有任务", emptyHint: "新任务会自动出现在这里。", noMatch: "没有匹配的任务",
       needGrant: "需要授权后才能读取任务列表。", grant: "授权", listFailed: "任务列表暂时读不到（{code}）。",
       retry: "重试", staleExtension: "扩展代码还是旧版本，请重启 ZCode 后再打开本面板。",
@@ -114,7 +118,7 @@
     },
     en: {
       title: "Recent tasks", search: "Search titles or folders", showArchived: "Show archived", count: "{n} tasks",
-      more: "{n} more", untitled: "Untitled task", running: "Running", attention: "Needs attention", connecting: "Loading tasks…",
+      more: "{n} more", opening: "Opening…", untitled: "Untitled task", running: "Running", attention: "Needs attention", connecting: "Loading tasks…",
       emptyTitle: "No tasks", emptyHint: "New tasks show up here automatically.", noMatch: "No matching tasks",
       needGrant: "Authorization is needed to read the task list.", grant: "Authorize",
       listFailed: "The task list is unavailable right now ({code}).", retry: "Retry",
@@ -314,6 +318,11 @@
     const meta = el("span", "row-meta", null);
     // 目录名放在次要行开头：跨项目时这是分辨「这条属于哪个项目」的唯一依据。
     if (task.workspaceLabel) meta.appendChild(el("span", "workspace", task.workspaceLabel));
+    // 正在打开的行给出等待提示：宿主那边的打开要一秒多，没有反馈像是没点上。
+    if (state.openingSessionId === task.sessionId) {
+      row.classList.add("opening");
+      meta.appendChild(el("span", "tag tag-info", t("opening")));
+    }
     for (const tag of tags.meta) meta.appendChild(tag);
     row.append(head, meta);
     return row;
@@ -375,11 +384,26 @@
   }
 
   // ---------------------------------------------------------------- 事件
-  /** 列表区的点击：点一行就打开它。 @param {MouseEvent} event */
+  /**
+   * 列表区的点击：点一行就打开它。
+   *
+   * 同一时刻只允许一条在打开：宿主那边的打开要一秒多（它每次都要全量读一遍项目树），
+   * 连点只会把等待叠加得更久，还会让导航互相顶掉。
+   * @param {MouseEvent} event
+   */
   async function onListClick(event) {
     const target = /** @type {HTMLElement} */ (event.target);
     const sessionId = target.closest("[data-session-id]")?.dataset.sessionId;
-    if (sessionId) await rt.openTask(sessionId);
+    if (!sessionId) return;
+    if (state.openingSessionId === sessionId) return;
+    state.openingSessionId = sessionId;
+    render();
+    try {
+      await rt.openTask(sessionId);
+    } finally {
+      state.openingSessionId = "";
+      render();
+    }
   }
 
   // ---------------------------------------------------------------- 启动

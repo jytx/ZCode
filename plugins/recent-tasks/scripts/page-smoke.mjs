@@ -196,6 +196,25 @@ const cases = [
     assert.deepEqual(titles(doc), ["修登录 bug", "旧任务"]);
   }],
 
+  ["点击后显示打开中，同一条不重复发起", async () => {
+    // 宿主的打开要一秒多（每次都全量读一遍项目树）。这段时间必须有反馈，
+    // 连点也不能叠加：重复的打开只会互相顶掉导航。
+    let release = () => {};
+    const pending = new Promise((resolve) => {
+      release = () => resolve(OK);
+    });
+    const { page, doc } = await mount({ model: model(), tools: { openTask: () => pending } });
+    rowAt(doc, 1).dispatch("click");
+    await settle();
+    assert.ok(rowAt(doc, 1).className.includes("opening"), "打开中的行要有反馈");
+    rowAt(doc, 1).dispatch("click");
+    await settle();
+    assert.deepEqual(toolCalls(page, "openTask").length, 1, "同一条不重复发起");
+    release();
+    await settle();
+    assert.equal(rowAt(doc, 1).className.includes("opening"), false, "结束后恢复原样");
+  }],
+
   ["点一行就打开它", async () => {
     const { page, doc } = await mount({ model: model(), tools: { openTask: () => OK } });
     rowAt(doc, 1).dispatch("click");

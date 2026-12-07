@@ -42,6 +42,8 @@
   ul { list-style: none; margin: 0; padding: 0; }
   .row { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
   .row:hover, .row:focus-visible { background: var(--hover); outline: none; }
+  /* 正在打开的行：等待期间压暗并禁止再次点击，避免连点把等待叠加。 */
+  .row.opening { opacity: 0.6; pointer-events: none; }
   .row-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
   /* 未读蓝点：与桌面侧栏同一个颜色变量（--color-icon-blue）。固定宽度的槽位保证
      有无未读时标题的起始位置一致，列表不会因蓝点出现与否而左右跳动。 */
