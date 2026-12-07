@@ -152,6 +152,18 @@ const cases = [
     }
   }],
 
+  ["渲染条数有上限，超出的部分只在计数里提示", async () => {
+    // 回归：宿主投影有几百行，全量渲染会造出几千个 DOM 节点，把主界面的渲染线程占满，
+    // 表现成点哪儿都没反应。上限只管「一次铺多少」，搜索发生在截断之前，不受影响。
+    const flat = Array.from({ length: 150 }, (_, index) => row(`s${index}`, `任务 ${index}`, "idle"));
+    const { doc } = await mount({ model: model({ flat }), tools: {} });
+    assert.equal(titles(doc).length, 100, "一次最多渲染 100 行");
+    assert.equal(element(doc, "count").textContent, "150 个任务 · 还有 50 条");
+    element(doc, "search").value = "任务 149";
+    element(doc, "search").dispatch("input");
+    assert.deepEqual(titles(doc), ["任务 149"], "上限不影响搜索");
+  }],
+
   ["搜索也匹配目录名", async () => {
     const flat = [
       row("a", "修登录 bug", "idle", { workspaceLabel: "shop-api" }),

@@ -3,7 +3,35 @@
 // 页面只做 DOM 渲染与事件分发，不做排序、统计和文案判断——那些都在这里做完。
 // 这样页面脚本能压在单文件 300 行以内（沙箱只允许单文件 HTML，见 pluginSandbox/protocol.ts）。
 
-import { countOf, sortForDisplay, toFlatTask, workspaceKey } from "./taskList.mjs";
+import { countOf, countUnread, deriveUnseen, sortForDisplay, toFlatTask, workspaceKey } from "./taskList.mjs";
+
+/**
+ * 相对时间格式化器按语言缓存。
+ *
+ * 构造 Intl.RelativeTimeFormat 要解析 locale，不便宜；列表有几百行时每行构造一次，
+ * 会把扩展进程的事件循环占满——流式输出期间列表事件很密，表现就是面板卡、
+ * 点击没有反应。这里每种语言只构造一次。
+ */
+const RELATIVE_FORMATTERS = new Map();
+/** @param {string} tag @returns {Intl.RelativeTimeFormat} */
+function relativeFormatter(tag) {
+  const cached = RELATIVE_FORMATTERS.get(tag);
+  if (cached !== undefined) return cached;
+  const formatter = new Intl.RelativeTimeFormat(tag, { numeric: "auto" });
+  RELATIVE_FORMATTERS.set(tag, formatter);
+  return formatter;
+}
+
+/** 月日格式化器同样按语言缓存。 @type {Map<string, Intl.DateTimeFormat>} */
+const DATE_FORMATTERS = new Map();
+/** @param {string} tag @returns {Intl.DateTimeFormat} */
+function dateFormatter(tag) {
+  const cached = DATE_FORMATTERS.get(tag);
+  if (cached !== undefined) return cached;
+  const formatter = new Intl.DateTimeFormat(tag, { month: "numeric", day: "numeric" });
+  DATE_FORMATTERS.set(tag, formatter);
+  return formatter;
+}
 
 /**
  * 相对时间的本地化格式化：分钟 / 小时 / 天，超过一个月退回月日。
@@ -21,14 +49,12 @@ export function formatRelativeTime(iso, now, locale, translate) {
   const minutes = Math.round((now - stamp) / 60000);
   if (minutes < 1) return translate("justNow");
   const relative = (/** @type {number} */ value, /** @type {Intl.RelativeTimeFormatUnit} */ unit) =>
-    new Intl.RelativeTimeFormat(tag, { numeric: "auto" }).format(-value, unit);
+    relativeFormatter(tag).format(-value, unit);
   if (minutes < 60) return relative(minutes, "minute");
   const hours = Math.round(minutes / 60);
   if (hours < 24) return relative(hours, "hour");
   const days = Math.round(hours / 24);
-  return days < 30
-    ? relative(days, "day")
-    : new Intl.DateTimeFormat(tag, { month: "numeric", day: "numeric" }).format(stamp);
+  return days < 30 ? relative(days, "day") : dateFormatter(tag).format(stamp);
 }
 
 /**
@@ -66,6 +92,7 @@ const TEXTS = {
   search: { zh: "搜索标题或目录", en: "Search titles or folders" },
   showArchived: { zh: "显示已归档", en: "Show archived" },
   count: { zh: "{n} 个任务", en: "{n} tasks" },
+  more: { zh: "还有 {n} 条", en: "{n} more" },
   untitled: { zh: "未命名任务", en: "Untitled task" },
   pinned: { zh: "置顶", en: "Pinned" },
   remote: { zh: "远程", en: "Remote" },
@@ -114,6 +141,31 @@ export function buildStrings(locale) {
   const strings = {};
   for (const [key, value] of Object.entries(TEXTS)) strings[key] = zh ? value.zh : value.en;
   return strings;
+}
+
+/**
+ * 统计：只做派生，不做本地化格式化。
+ *
+ * 导航角标每来一个列表事件就要算一次，必须够便宜——所以这里不构建完整视图模型
+ * （那会把几百行逐条格式化一遍）。未读直接看宿主透传的标记；有新进展只比较时间。
+ *
+ * @param {import("./taskList.mjs").TaskList} list 宿主任务列表
+ * @param {LastOpenedLookup} lookupLastOpened 查工作区上次打开的任务
+ * @returns {{total: number, needsAttention: number, running: number, unseen: number, unread: number}}
+ */
+export function buildCounts(list, lookupLastOpened) {
+  const rows = [...list.rows.values()];
+  let unseen = 0;
+  for (const row of rows) {
+    if (deriveUnseen(row, lookupLastOpened(workspaceKey(row.session)))) unseen += 1;
+  }
+  return {
+    total: rows.length,
+    needsAttention: countOf(rows, "needs_attention"),
+    running: countOf(rows, "running"),
+    unseen,
+    unread: countUnread(rows),
+  };
 }
 
 /**

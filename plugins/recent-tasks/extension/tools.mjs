@@ -92,7 +92,7 @@ function describeError(error) {
  * 宿主上下文中，本模块用到的部分。
  * @typedef {object} ToolHost
  * @property {{id: string, dataPath: string}} extension
- * @property {{warn(message: string): void}} log
+ * @property {{info(message: string): void, warn(message: string): void}} log
  * @property {{openSession(input: {sessionId: string}): Promise<{status: "opened" | "unavailable", reason?: string}>}} sessions
  * @property {{request(): Promise<{granted: string[]}>}} grants
  */
@@ -121,22 +121,39 @@ export function createTools(ctx, deps) {
 
   /**
    * 打开任务：让主窗口切到它所在的工作区并选中它。
+   *
+   * 分段计时：这条链路过长（插件 → 扩展宿主 → 主进程 → 渲染进程 → 侧栏导航 → 回执），
+   * 只看总耗时说不清慢在哪一段。分段写进宿主日志，慢的时候直接看日志定位。
+   *
    * @param {unknown} input
    * @returns {Promise<{ok: boolean, status: string, reason?: string | null, code?: string, message?: string}>}
    */
   const openTask = async (input) => {
     const sessionId = readSessionId(input);
     if (sessionId === null) return { ok: false, status: "error", code: "invalid-input" };
+    const startedAt = Date.now();
     try {
       const result = await ctx.sessions.openSession({ sessionId });
+      const openedAt = Date.now();
       if (result.status === "opened") {
         await rememberOpened(sessionId);
+        const rememberedAt = Date.now();
         await deps.refocusView();
+        const refocusedAt = Date.now();
         deps.refresh();
+        ctx.log.info(
+          `[recent-tasks] 打开任务耗时 openSession=${openedAt - startedAt}ms 记忆=${rememberedAt - openedAt}ms 聚焦=${refocusedAt - rememberedAt}ms`,
+        );
+      } else {
+        ctx.log.info(
+          `[recent-tasks] 打开任务未成功 openSession=${openedAt - startedAt}ms status=${result.status} reason=${result.reason ?? ""}`,
+        );
       }
       return { ok: result.status === "opened", status: result.status, reason: result.reason ?? null };
     } catch (error) {
-      ctx.log.warn(`[recent-tasks] 打开任务失败 ${describeError(error)}`);
+      ctx.log.warn(
+        `[recent-tasks] 打开任务失败 ${describeError(error)} 总耗时=${Date.now() - startedAt}ms`,
+      );
       return { ok: false, status: "error", code: readCode(error), message: readMessage(error) };
     }
   };

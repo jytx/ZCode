@@ -89,8 +89,13 @@
     /** @type {Notice | null} */ notice: null,
   };
   /** 视图模型资源的 URI，握手后从 resources/list 里找出来。 @type {string | null} */ let stateUri = null;
-  /** 变更通知的合并间隔（毫秒）：密集通知时只重读一次。 */
-  const RELOAD_INTERVAL_MS = 150;
+  /**
+   * 变更通知的合并间隔（毫秒）：密集通知时只重读一次。
+   *
+   * 与扩展侧的合并窗口（NOTIFY_INTERVAL_MS）一致：扩展已经把连续变化并成一次通知，
+   * 页面再叠一层更短的窗口没有意义，只会让整份视图模型的解析与重建更频繁。
+   */
+  const RELOAD_INTERVAL_MS = 300;
 
   // ---------------------------------------------------------------- 纯函数
   /**
@@ -100,7 +105,7 @@
   const FALLBACK_STRINGS = {
     zh: {
       title: "最近任务", search: "搜索标题或目录", showArchived: "显示已归档", count: "{n} 个任务",
-      untitled: "未命名任务", running: "运行中", attention: "待处理", connecting: "正在读取任务列表…",
+      more: "还有 {n} 条", untitled: "未命名任务", running: "运行中", attention: "待处理", connecting: "正在读取任务列表…",
       emptyTitle: "没有任务", emptyHint: "新任务会自动出现在这里。", noMatch: "没有匹配的任务",
       needGrant: "需要授权后才能读取任务列表。", grant: "授权", listFailed: "任务列表暂时读不到（{code}）。",
       retry: "重试", staleExtension: "扩展代码还是旧版本，请重启 ZCode 后再打开本面板。",
@@ -109,7 +114,7 @@
     },
     en: {
       title: "Recent tasks", search: "Search titles or folders", showArchived: "Show archived", count: "{n} tasks",
-      untitled: "Untitled task", running: "Running", attention: "Needs attention", connecting: "Loading tasks…",
+      more: "{n} more", untitled: "Untitled task", running: "Running", attention: "Needs attention", connecting: "Loading tasks…",
       emptyTitle: "No tasks", emptyHint: "New tasks show up here automatically.", noMatch: "No matching tasks",
       needGrant: "Authorization is needed to read the task list.", grant: "Authorize",
       listFailed: "The task list is unavailable right now ({code}).", retry: "Retry",
@@ -257,6 +262,13 @@
 (() => {
   const rt = window.__rt;
   const { state, t, filterTasks } = rt;
+  /**
+   * 一次最多渲染多少行。
+   * 宿主投影有几百行，每行要建七八个 DOM 节点——全量渲染会一次性造出几千个节点，
+   * 把主界面的渲染线程占满，表现就是点哪儿都没反应。搜索发生在过滤之后，
+   * 命中通常很少，所以这个上限不影响「搜得到」，只影响「一次铺多少」。
+   */
+  const RENDER_LIMIT = 100;
   /** 取页面元素。 @param {string} id @returns {HTMLElement} */
   const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
@@ -347,13 +359,18 @@
     // 订阅失败（未授权等）：原因和入口都在提示条里，列表区不再显示误导性的空态文案。
     if (model.list.phase === "failed") { $("list").replaceChildren(); return; }
     const tasks = filterTasks(model.flat);
-    $("count").textContent = t("count", { n: String(tasks.length) }) + (model.truncated ? ` · ${t("truncated")}` : "");
+    const visible = tasks.slice(0, RENDER_LIMIT);
+    const more = tasks.length - visible.length;
+    $("count").textContent =
+      t("count", { n: String(tasks.length) }) +
+      (more > 0 ? ` · ${t("more", { n: String(more) })}` : "") +
+      (model.truncated ? ` · ${t("truncated")}` : "");
     if (tasks.length === 0) {
       renderState(t(model.counts.total === 0 ? "emptyTitle" : "noMatch"), model.counts.total === 0 ? t("emptyHint") : undefined);
       return;
     }
     const list = el("ul", "", null);
-    for (const task of tasks) list.appendChild(renderRow(task));
+    for (const task of visible) list.appendChild(renderRow(task));
     $("list").replaceChildren(list);
   }
 

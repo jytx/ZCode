@@ -13,7 +13,7 @@
 // - 类型用 JSDoc 表达：扩展入口由宿主动态 import，纯 JS、无构建链（与仓库内其他本地插件一致）。
 
 import { applyListEvent, emptyList } from "./taskList.mjs";
-import { buildViewModel } from "./viewModel.mjs";
+import { buildCounts, buildViewModel } from "./viewModel.mjs";
 import { emptyMemory, findEntry, readMemory } from "./memory.mjs";
 import { createTools, describeError, readCode } from "./tools.mjs";
 
@@ -122,29 +122,18 @@ export async function activate(ctx) {
     });
 
   /**
-   * 数据变了：通知所有打开中的页面重新读取视图模型。
+   * 把待处理任务数写到左侧导航入口的角标与悬停说明。
    *
-   * 节流：宿主的任务投影在 Agent 流式输出时高频变化（活动时间、未读标记都在动），
-   * 逐次通知会让页面每次都整份重读视图模型并重建全部行，表现为「点了没反应，等很久」。
-   * 这里把连续的通知合并到一个固定间隔里发一次；期间的状态变化由下一次通知带过去。
+   * 这里只做统计（buildCounts），不构建完整视图模型：视图模型要把几百行逐条做本地化格式化，
+   * 而角标只要四个数字。统计结果用计数键去重，数字没变就不重复写宿主（写宿主要走 IPC）。
    */
-  /** @type {ReturnType<typeof setTimeout> | null} */
-  let notifyTimer = null;
-  let notifyPending = false;
-  const flushNotify = () => {
-    notifyTimer = null;
-    if (!notifyPending) return;
-    notifyPending = false;
-    for (const view of views) view.notify(stateUri);
-  };
-  const notifyViews = () => {
-    notifyPending = true;
-    if (notifyTimer === null) notifyTimer = setTimeout(flushNotify, NOTIFY_INTERVAL_MS);
-  };
-
-  /** 把待处理任务数写到左侧导航入口的角标与悬停说明。 */
+  /** @type {string | null} */
+  let lastSlotCountsKey = null;
   const refreshSlot = () => {
-    const counts = currentViewModel().counts;
+    const counts = buildCounts(list, (key) => findEntry(memoryBox.current, key));
+    const countsKey = `${locale}|${counts.needsAttention}/${counts.running}/${counts.unseen}/${counts.unread}`;
+    if (countsKey === lastSlotCountsKey) return;
+    lastSlotCountsKey = countsKey;
     const zh = locale.toLowerCase().startsWith("zh");
     const parts = [];
     if (counts.needsAttention > 0) {
@@ -174,6 +163,29 @@ export async function activate(ctx) {
   };
 
   /**
+   * 数据变了：通知所有打开中的页面重新读取视图模型。
+   *
+   * 节流：宿主的任务投影在 Agent 流式输出时高频变化（活动时间、未读标记都在动），
+   * 逐次通知会让页面每次都整份重读视图模型并重建全部行，表现为「点了没反应，等很久」。
+   * 这里把连续的通知合并到一个固定间隔里发一次；期间的状态变化由下一次通知带过去。
+   */
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let notifyTimer = null;
+  let notifyPending = false;
+  const flushNotify = () => {
+    notifyTimer = null;
+    if (!notifyPending) return;
+    notifyPending = false;
+    for (const view of views) view.notify(stateUri);
+    // 角标与页面通知走同一个合并窗口：密集变化时不必每次都重算统计。
+    refreshSlot();
+  };
+  const notifyViews = () => {
+    notifyPending = true;
+    if (notifyTimer === null) notifyTimer = setTimeout(flushNotify, NOTIFY_INTERVAL_MS);
+  };
+
+  /**
    * 订阅以错误结束（未授权、宿主不可用等）：记下错误码让页面给出对应入口。
    * @param {HostError} error
    */
@@ -195,7 +207,8 @@ export async function activate(ctx) {
     notifyViews();
     listSubscription = ctx.sessions.onDidChangeList((event) => {
       list = applyListEvent(list, event);
-      for (const row of list.rows.values()) {
+      // 只登记本次变动的行：遍历全部行在几百行规模下每次事件都要白跑一遍。
+      for (const row of event.kind === "snapshot" ? event.sessions : event.upserted) {
         sessionRefs.set(row.session.sessionId, {
           workspacePath: row.session.workspacePath,
           ...(row.session.workspaceIdentity ? { workspaceIdentity: row.session.workspaceIdentity } : {}),
@@ -204,7 +217,6 @@ export async function activate(ctx) {
       }
       listState = { phase: "ready", errorCode: null };
       notifyViews();
-      refreshSlot();
     }, failList);
   };
 

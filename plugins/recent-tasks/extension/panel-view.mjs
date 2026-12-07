@@ -8,6 +8,13 @@
 (() => {
   const rt = window.__rt;
   const { state, t, filterTasks } = rt;
+  /**
+   * 一次最多渲染多少行。
+   * 宿主投影有几百行，每行要建七八个 DOM 节点——全量渲染会一次性造出几千个节点，
+   * 把主界面的渲染线程占满，表现就是点哪儿都没反应。搜索发生在过滤之后，
+   * 命中通常很少，所以这个上限不影响「搜得到」，只影响「一次铺多少」。
+   */
+  const RENDER_LIMIT = 100;
   /** 取页面元素。 @param {string} id @returns {HTMLElement} */
   const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
@@ -98,13 +105,18 @@
     // 订阅失败（未授权等）：原因和入口都在提示条里，列表区不再显示误导性的空态文案。
     if (model.list.phase === "failed") { $("list").replaceChildren(); return; }
     const tasks = filterTasks(model.flat);
-    $("count").textContent = t("count", { n: String(tasks.length) }) + (model.truncated ? ` · ${t("truncated")}` : "");
+    const visible = tasks.slice(0, RENDER_LIMIT);
+    const more = tasks.length - visible.length;
+    $("count").textContent =
+      t("count", { n: String(tasks.length) }) +
+      (more > 0 ? ` · ${t("more", { n: String(more) })}` : "") +
+      (model.truncated ? ` · ${t("truncated")}` : "");
     if (tasks.length === 0) {
       renderState(t(model.counts.total === 0 ? "emptyTitle" : "noMatch"), model.counts.total === 0 ? t("emptyHint") : undefined);
       return;
     }
     const list = el("ul", "", null);
-    for (const task of tasks) list.appendChild(renderRow(task));
+    for (const task of visible) list.appendChild(renderRow(task));
     $("list").replaceChildren(list);
   }
 

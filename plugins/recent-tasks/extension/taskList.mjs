@@ -145,6 +145,30 @@ export function workspaceKey(session) {
  */
 
 /**
+ * 派生「上次看过之后又更新了」：任务更新时间晚于该工作区上次打开的时间，且不是上次打开的那一条。
+ * 单独抽出来是为了让统计能只做派生、不做本地化格式化（格式化很贵）。
+ * @param {TaskRow} row
+ * @param {{sessionId: string, openedAt: number} | null} lastOpened
+ * @returns {boolean}
+ */
+export function deriveUnseen(row, lastOpened) {
+  if (lastOpened === null) return false;
+  const updatedAt = Date.parse(row.updatedAt ?? "") || 0;
+  return updatedAt > lastOpened.openedAt && row.session.sessionId !== lastOpened.sessionId;
+}
+
+/**
+ * 未读任务数：宿主透传的未读标记存在即未读（与桌面侧栏蓝点同一份数据）。
+ * @param {TaskRow[]} rows
+ * @returns {number}
+ */
+export function countUnread(rows) {
+  let total = 0;
+  for (const row of rows) if (row.unreadAt !== undefined) total += 1;
+  return total;
+}
+
+/**
  * 把宿主的一行转成面板里的一行。
  * @param {TaskRow} row
  * @param {(key: string) => {sessionId: string, openedAt: number} | null} lookupLastOpened 查工作区上次打开的任务
@@ -154,7 +178,6 @@ export function workspaceKey(session) {
 export function toFlatTask(row, lookupLastOpened, formatTime) {
   const key = workspaceKey(row.session);
   const lastOpened = lookupLastOpened(key);
-  const updatedAt = Date.parse(row.updatedAt ?? "") || 0;
   return {
     sessionId: row.session.sessionId,
     title: row.title,
@@ -170,7 +193,7 @@ export function toFlatTask(row, lookupLastOpened, formatTime) {
     workspaceKey: key,
     workspaceLabel: workspaceLabel(row.session.workspacePath),
     // 上次看过之后又更新了，但还没回访过。
-    unseen: lastOpened !== null && updatedAt > lastOpened.openedAt && row.session.sessionId !== lastOpened.sessionId,
+    unseen: deriveUnseen(row, lastOpened),
     lastOpened: lastOpened !== null && row.session.sessionId === lastOpened.sessionId,
   };
 }

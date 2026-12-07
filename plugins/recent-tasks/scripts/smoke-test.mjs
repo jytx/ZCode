@@ -38,6 +38,8 @@ const cases = [
     assert.equal(model.truncated, false);
     assert.deepEqual(model.list, { phase: "ready", errorCode: null });
     assert.deepEqual(model.counts, { total: 3, needsAttention: 1, running: 1, unseen: 0, unread: 0 });
+    // 角标与页面通知走同一个合并窗口：等窗口过去再断言角标。
+    await host.waitNotify();
     assert.deepEqual(host.slotUpdates.at(-1), {
       itemId: "open",
       patch: { badge: 1, tooltip: "1 个待处理，1 个运行中" },
@@ -55,6 +57,7 @@ const cases = [
     const model = host.readModel();
     assert.deepEqual(model.flat.map((row) => row.unread), [true, false]);
     assert.equal(model.counts.unread, 1);
+    await host.waitNotify();
     assert.deepEqual(host.slotUpdates.at(-1).patch, { badge: null, tooltip: "1 个未读" });
   }],
 
@@ -65,6 +68,7 @@ const cases = [
     host.emitDelta([task("d", "needs_attention", "2026-11-23T12:00:00.000Z")], [ROW_RUNNING.session]);
     assert.deepEqual(ids(host.readModel()), ["d", "b", "c"]);
     assert.deepEqual(ids(before), ["b", "a", "c"]);
+    await host.waitNotify();
     assert.deepEqual(host.slotUpdates.at(-1).patch, { badge: 2, tooltip: "2 个待处理" });
   }],
 
@@ -203,6 +207,7 @@ const cases = [
     host.failSlotUpdates();
     host.emitSnapshot([ROW_ATTENTION]);
     assert.deepEqual(ids(host.readModel()), ["b"]);
+    await host.waitNotify();
     assert.ok(host.logs.some((line) => line.includes("更新导航角标失败 invalid-input")));
   }],
 
@@ -210,10 +215,13 @@ const cases = [
     const host = await setup({ locale: "en-US" });
     await settle();
     host.emitSnapshot([ROW_RUNNING, ROW_ATTENTION]);
+    await host.waitNotify();
     assert.deepEqual(host.slotUpdates.at(-1).patch, { badge: 1, tooltip: "1 need attention, 1 running" });
+    // 语言变化时角标立即重写（文案变了，计数没变）。
     host.setLocale("zh-CN");
     assert.equal(host.slotUpdates.at(-1).patch.tooltip, "1 个待处理，1 个运行中");
     host.emitSnapshot([ROW_IDLE]);
+    await host.waitNotify();
     assert.deepEqual(host.slotUpdates.at(-1).patch, { badge: null, tooltip: "没有待处理或运行中的任务" });
   }],
 

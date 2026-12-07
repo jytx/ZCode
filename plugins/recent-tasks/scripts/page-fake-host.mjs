@@ -164,10 +164,10 @@ export const settle = () => new Promise((done) => setImmediate(done));
 /**
  * 等节流后的重读完成。
  * 页面把密集的变更通知合并到一个固定间隔里才重读（见 extension/panel-core.mjs 的 RELOAD_INTERVAL_MS），
- * 所以断言重读结果前要等一个间隔。
+ * 所以断言重读结果前要等一个间隔。默认等待比那个间隔宽裕一些，避免边界竞态。
  * @param {number} [ms] 等待的毫秒数
  */
-export const waitReload = (ms) => new Promise((done) => setTimeout(done, ms ?? 300));
+export const waitReload = (ms) => new Promise((done) => setTimeout(done, ms ?? 500));
 
 // ---------------------------------------------------------------------------
 // 视图模型夹具
@@ -202,7 +202,7 @@ export const model = (options) => {
   return {
     strings: options?.strings ?? {
       title: "最近任务", search: "搜索标题或目录", showArchived: "显示已归档", groupByProject: "按项目", groupByTime: "按时间",
-      count: "{n} 个任务", groupCount: "{n} 个", untitled: "未命名任务", pinned: "置顶", remote: "远程", offline: "离线",
+      count: "{n} 个任务", more: "还有 {n} 条", groupCount: "{n} 个", untitled: "未命名任务", pinned: "置顶", remote: "远程", offline: "离线",
       unseen: "有新进展", unread: "未读", lastOpened: "上次看的", running: "运行中", attention: "待处理", opening: "正在打开…", justNow: "刚刚",
       connecting: "正在读取任务列表…", emptyTitle: "没有任务", emptyHint: "新任务会自动出现在这里。", noMatch: "没有匹配的任务",
       truncated: "任务较多，只列出最近的一部分。", needGrant: "需要授权后才能读取任务列表，并从中跳转到任务。", grant: "授权",

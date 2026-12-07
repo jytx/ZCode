@@ -20,8 +20,13 @@
     /** @type {Notice | null} */ notice: null,
   };
   /** 视图模型资源的 URI，握手后从 resources/list 里找出来。 @type {string | null} */ let stateUri = null;
-  /** 变更通知的合并间隔（毫秒）：密集通知时只重读一次。 */
-  const RELOAD_INTERVAL_MS = 150;
+  /**
+   * 变更通知的合并间隔（毫秒）：密集通知时只重读一次。
+   *
+   * 与扩展侧的合并窗口（NOTIFY_INTERVAL_MS）一致：扩展已经把连续变化并成一次通知，
+   * 页面再叠一层更短的窗口没有意义，只会让整份视图模型的解析与重建更频繁。
+   */
+  const RELOAD_INTERVAL_MS = 300;
 
   // ---------------------------------------------------------------- 纯函数
   /**
@@ -31,7 +36,7 @@
   const FALLBACK_STRINGS = {
     zh: {
       title: "最近任务", search: "搜索标题或目录", showArchived: "显示已归档", count: "{n} 个任务",
-      untitled: "未命名任务", running: "运行中", attention: "待处理", connecting: "正在读取任务列表…",
+      more: "还有 {n} 条", untitled: "未命名任务", running: "运行中", attention: "待处理", connecting: "正在读取任务列表…",
       emptyTitle: "没有任务", emptyHint: "新任务会自动出现在这里。", noMatch: "没有匹配的任务",
       needGrant: "需要授权后才能读取任务列表。", grant: "授权", listFailed: "任务列表暂时读不到（{code}）。",
       retry: "重试", staleExtension: "扩展代码还是旧版本，请重启 ZCode 后再打开本面板。",
@@ -40,7 +45,7 @@
     },
     en: {
       title: "Recent tasks", search: "Search titles or folders", showArchived: "Show archived", count: "{n} tasks",
-      untitled: "Untitled task", running: "Running", attention: "Needs attention", connecting: "Loading tasks…",
+      more: "{n} more", untitled: "Untitled task", running: "Running", attention: "Needs attention", connecting: "Loading tasks…",
       emptyTitle: "No tasks", emptyHint: "New tasks show up here automatically.", noMatch: "No matching tasks",
       needGrant: "Authorization is needed to read the task list.", grant: "Authorize",
       listFailed: "The task list is unavailable right now ({code}).", retry: "Retry",
