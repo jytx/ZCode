@@ -86,6 +86,7 @@ function describeError(error) {
  * @property {() => void} refresh 操作后刷新角标与页面
  * @property {() => void} subscribeList 重新订阅任务列表
  * @property {() => Promise<void>} refocusView 把面板切回前台
+ * @property {(grouped: boolean) => void} applyGrouped 记住分组开关的当前值
  */
 
 /**
@@ -95,6 +96,7 @@ function describeError(error) {
  * @property {{info(message: string): void, warn(message: string): void}} log
  * @property {{openSession(input: {sessionId: string}): Promise<{status: "opened" | "unavailable", reason?: string}>}} sessions
  * @property {{request(): Promise<{granted: string[]}>}} grants
+ * @property {{update(input: {values?: Record<string, string | number | boolean>, clear?: string[]}): Promise<void>}} settings
  */
 
 /**
@@ -177,7 +179,29 @@ export function createTools(ctx, deps) {
     }
   };
 
-  return { openTask, requestGrant };
+  /**
+   * 保存「分组显示」开关：写进插件设置（宿主按清单 userConfig 校验并持久化），
+   * 关掉面板、重启 ZCode 都保留。
+   * @param {unknown} input
+   * @returns {Promise<{ok: boolean, grouped: boolean, code?: string, message?: string}>}
+   */
+  const setGrouped = async (input) => {
+    const value =
+      input !== null && typeof input === "object"
+        ? /** @type {{grouped?: unknown}} */ (input).grouped === true
+        : false;
+    try {
+      await ctx.settings.update({ values: { grouped: value } });
+    } catch (error) {
+      ctx.log.warn(`[recent-tasks] 保存分组设置失败 ${describeError(error)}`);
+      return { ok: false, grouped: false, code: readCode(error), message: readMessage(error) };
+    }
+    deps.applyGrouped(value);
+    deps.refresh();
+    return { ok: true, grouped: value };
+  };
+
+  return { openTask, requestGrant, setGrouped };
 }
 
 export { canOpenSessions, describeError, readCode, readMessage, readSessionId };

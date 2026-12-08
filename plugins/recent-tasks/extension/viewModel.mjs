@@ -64,6 +64,7 @@ export function formatRelativeTime(iso, now, locale, translate) {
  * @property {string} locale 界面语言（页面用它做本地化的相对时间）
  * @property {import("./taskList.mjs").FlatTask[]} flat 按更新时间倒序的任务
  * @property {import("./taskList.mjs").ListState} list 列表订阅状态
+ * @property {boolean} grouped 是否按时间分组显示（来自插件设置）
  * @property {boolean} truncated
  * @property {{total: number, needsAttention: number, running: number, unseen: number, unread: number}} counts
  */
@@ -73,16 +74,6 @@ export function formatRelativeTime(iso, now, locale, translate) {
  * @typedef {(key: string) => {sessionId: string, title: string, openedAt: number} | null} LastOpenedLookup
  */
 
-/**
- * 构建视图模型。
- *
- * @param {object} input
- * @param {import("./taskList.mjs").TaskList} input.list 宿主任务列表
- * @param {import("./taskList.mjs").ListState} input.listState 列表订阅状态
- * @param {LastOpenedLookup} input.lookupLastOpened 查工作区上次打开的任务
- * @param {string} input.locale 界面语言
- * @returns {ViewModel}
- */
 /**
  * 文案表。键与用途一一对应；值是两套语言，页面按 locale 取其中一套。
  * @type {Record<string, {zh: string, en: string}>}
@@ -94,6 +85,7 @@ const TEXTS = {
   count: { zh: "{n} 个任务", en: "{n} tasks" },
   more: { zh: "还有 {n} 条", en: "{n} more" },
   grouped: { zh: "分组显示", en: "Group by time" },
+  groupedSaveFailed: { zh: "没能保存分组设置。", en: "Could not save the grouping setting." },
   today: { zh: "今天", en: "Today" },
   recent: { zh: "3天内", en: "Within 3 days" },
   older: { zh: "更早", en: "Earlier" },
@@ -181,6 +173,7 @@ export function buildCounts(list, lookupLastOpened) {
  * @param {import("./taskList.mjs").ListState} input.listState 列表订阅状态
  * @param {LastOpenedLookup} input.lookupLastOpened 查工作区上次打开的任务
  * @param {string} input.locale 界面语言
+ * @param {boolean} [input.grouped] 是否按时间分组显示
  * @returns {ViewModel}
  */
 export function buildViewModel(input) {
@@ -195,6 +188,7 @@ export function buildViewModel(input) {
     locale: input.locale,
     flat,
     list: input.listState,
+    grouped: input.grouped === true,
     truncated: input.list.truncated,
     counts: {
       total: flat.length,

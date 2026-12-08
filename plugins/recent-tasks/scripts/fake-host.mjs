@@ -42,7 +42,8 @@ export const ROW_IDLE = task("c", "idle", T1);
 /**
  * 假宿主：实现扩展入口用到的 ctx 成员，并把每次调用记下来供断言。
  * @param {{openSession?: (input: {sessionId: string}) => Promise<object>, granted?: string[],
- *           locale?: string, dataPath?: string, readRows?: (input: {sessionId: string, limit: number}) => Promise<{rows: object[]}>}} options
+ *           locale?: string, dataPath?: string, settings?: Record<string, string | number | boolean>,
+ *           readRows?: (input: {sessionId: string, limit: number}) => Promise<{rows: object[]}>}} options
  */
 export function createFakeHost(options) {
   /** @type {Array<{itemId: string, patch: object, scope: string}>} */
@@ -57,6 +58,10 @@ export function createFakeHost(options) {
   const notified = [];
   /** 当前有效的列表订阅：重新订阅后旧的必须被释放。 */
   const liveSubscriptions = new Set();
+  /** 插件设置的当前值：模拟宿主持久化的 user 层设置。 @type {Record<string, string | number | boolean>} */
+  const settingsValues = { ...options.settings };
+  /** 插件设置的变更订阅者。 @type {Set<(settings: {values: Record<string, string | number | boolean>}) => void>} */
+  const settingsListeners = new Set();
   /** @type {any} */
   let definition = null;
   let listListener = null;
@@ -65,6 +70,8 @@ export function createFakeHost(options) {
   let envListener = null;
   let closeListener = null;
   let slotFails = false;
+  /** 设置写入失败时抛错（模拟宿主拒绝未知键或类型不符）。 */
+  let settingsFail = false;
 
   const ctx = {
     extension: { id: "recent-tasks@smoke", dataPath: options.dataPath ?? "/tmp/recent-tasks-smoke" },
@@ -130,6 +137,22 @@ export function createFakeHost(options) {
         return { granted: options.granted ?? [] };
       },
     },
+    settings: {
+      async get() {
+        return { values: { ...settingsValues } };
+      },
+      async update(input) {
+        if (settingsFail) throw Object.assign(new Error("boom"), { code: "invalid-input" });
+        for (const [key, value] of Object.entries(input.values ?? {})) settingsValues[key] = value;
+        for (const key of input.clear ?? []) delete settingsValues[key];
+        // 宿主在保存成功后推一次当前值。
+        for (const listener of settingsListeners) listener({ values: { ...settingsValues } });
+      },
+      onDidChange(listener) {
+        settingsListeners.add(listener);
+        return { dispose() { settingsListeners.delete(listener); } };
+      },
+    },
   };
 
   /** 宿主只在还有有效订阅时才投递事件。 */
@@ -145,6 +168,8 @@ export function createFakeHost(options) {
     openedSessions,
     logs,
     notified,
+    /** 插件设置的当前值（模拟宿主持久化的 user 层设置）。 */
+    settingsValues,
     get definition() {
       return definition;
     },
@@ -167,6 +192,10 @@ export function createFakeHost(options) {
     /** 用户关闭了面板。 */
     closeView() {
       closeListener();
+    },
+    /** 让设置写入失败（模拟宿主拒绝未知键或类型不符）。 */
+    failSettings() {
+      settingsFail = true;
     },
     /**
      * 等节流后的通知发出。

@@ -18,6 +18,7 @@ ZCode 扩展：跨项目列出最近更新的任务，点一下就跳到它所�
 - 搜索按标题或目录名过滤；「显示已归档」默认关闭。
 - 一次最多铺 100 行，超出的条数在计数里提示（如「还有 50 条」）。搜索在全量数据上做，不受这个上限影响。
 - 标题左边有「分组显示」勾选框，**默认不勾**（仍是平铺）。勾上后按时间分桶：今天 / 3天内 / 更早（更早的都归最后一档），组头显示组名和条数。分桶只改渲染结构，不改数据量。
+- **勾选状态记在插件设置里**（宿主按清单 `userConfig` 持久化），关掉面板、重启 ZCode 都保留。
 - 列表实时更新：宿主的会话列表一变，面板随之刷新（密集变化会合并，避免频繁重画）。
 
 ## 上次位置
@@ -42,19 +43,20 @@ ZCode 扩展：跨项目列出最近更新的任务，点一下就跳到它所�
 ## 目录
 
 ```
-.zcode-plugin/plugin.json     清单：视图、两个入口插槽、权限档位与协议版本
+.zcode-plugin/plugin.json     清单：视图、两个入口插槽、权限档位、协议版本与 userConfig
 extension/index.mjs           入口：订阅列表、注册视图与工具、装配状态
+extension/badge.mjs           导航角标：待处理任务数与悬停说明
 extension/taskList.mjs        列表的合并、排序、派生字段（纯函数）
 extension/viewModel.mjs       视图模型构建 + 界面文案 + 相对时间格式化
 extension/memory.mjs          上次位置记忆的读写（纯函数 + 文件 IO）
-extension/tools.mjs           动作工具：打开任务、请求授权
+extension/tools.mjs           动作工具：打开任务、请求授权、保存分组开关
 extension/panel-core.mjs      页面脚本：状态、纯函数、宿主桥
 extension/panel-view.mjs      页面脚本：DOM 渲染与事件分发
 ui/panel.template.html        页面模板（样式与占位符）
 ui/index.html                 构建产物：模板 + 内联脚本，清单里的视图入口指向它
 scripts/build-panel.mjs       构建脚本：内联两个页面脚本
 scripts/smoke-test.sh         测试入口
-scripts/page-filter-smoke.mjs 面板页面测试（搜索与列表规模）
+scripts/page-list-smoke.mjs   面板页面测试（列表展示：搜索、规模、分组）
 ```
 
 页面与扩展进程之间：视图模型只走资源 `ui://<pluginId>/state`（页面订阅后被通知刷新），

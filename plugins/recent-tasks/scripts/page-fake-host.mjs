@@ -204,6 +204,7 @@ export const model = (options) => {
     strings: options?.strings ?? {
       title: "最近任务", search: "搜索标题或目录", showArchived: "显示已归档", groupByProject: "按项目", groupByTime: "按时间",
       count: "{n} 个任务", more: "还有 {n} 条", opening: "打开中…", grouped: "分组显示",
+      groupedSaveFailed: "没能保存分组设置。",
       today: "今天", recent: "3天内", older: "更早",
       groupCount: "{n} 个", untitled: "未命名任务", pinned: "置顶", remote: "远程", offline: "离线",
       unseen: "有新进展", unread: "未读", read: "已读", lastOpened: "上次看的", running: "运行中", attention: "待处理", justNow: "刚刚",
@@ -219,6 +220,7 @@ export const model = (options) => {
     locale: options?.locale ?? "zh-CN",
     flat,
     list: options?.list ?? { phase: "ready", errorCode: null },
+    grouped: options?.grouped ?? false,
     truncated: false,
     counts: options?.counts ?? { total: flat.length, needsAttention: 1, running: 1, unseen: 0, unread: 0 },
   };

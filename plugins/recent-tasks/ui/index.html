@@ -96,7 +96,7 @@
 (() => {
   // ---------------------------------------------------------------- 类型
   /** @typedef {{sessionId: string, title: string, status: string, timeText: string, bucket: string, pinned: boolean, archived: boolean, unread: boolean, remote: boolean, offline: boolean, workspaceLabel: string, unseen: boolean, lastOpened: boolean}} Task */
-  /** @typedef {{strings: Record<string, string>, locale: string, flat: Task[], list: {phase: string, errorCode: string | null}, truncated: boolean, counts: {total: number, needsAttention: number, unseen: number}}} ViewModel */
+  /** @typedef {{strings: Record<string, string>, locale: string, flat: Task[], list: {phase: string, errorCode: string | null}, grouped: boolean, truncated: boolean, counts: {total: number, needsAttention: number, unseen: number}}} ViewModel */
   /** @typedef {{key: string, values?: Record<string, string>, grant?: boolean}} Notice */
 
   // ---------------------------------------------------------------- 状态（唯一来源；渲染只读它）
@@ -106,8 +106,15 @@
     /** @type {Notice | null} */ notice: null,
     /** 正在打开的任务 id；空串表示当前没有。同一时刻只允许一条在打开。 */
     openingSessionId: "",
-    /** 是否按时间分组显示；默认仍是平铺。 */
-    grouped: false,
+    /**
+     * 分组开关的本地值：undefined 表示还没从视图模型同步过。
+     * 视图模型里的值是权威的（扩展进程存在宿主设置里），但用户刚勾选、还在保存时
+     * 要用本地值顶着，否则会被还没更新的模型值弹回去。
+     * @type {boolean | undefined}
+     */
+    grouped: undefined,
+    /** 用户刚勾选、正在保存：这段时间不用模型的值覆盖勾选框。 */
+    groupedPending: false,
   };
   /** 视图模型资源的 URI，握手后从 resources/list 里找出来。 @type {string | null} */ let stateUri = null;
   /**
@@ -126,7 +133,7 @@
   const FALLBACK_STRINGS = {
     zh: {
       title: "最近任务", search: "搜索标题或目录", showArchived: "显示已归档", count: "{n} 个任务",
-      more: "还有 {n} 条", opening: "打开中…", grouped: "分组显示",
+      more: "还有 {n} 条", opening: "打开中…", grouped: "分组显示", groupedSaveFailed: "没能保存分组设置。",
       today: "今天", recent: "3天内", older: "更早",
       untitled: "未命名任务", running: "运行中", attention: "待处理", connecting: "正在读取任务列表…",
       emptyTitle: "没有任务", emptyHint: "新任务会自动出现在这里。", noMatch: "没有匹配的任务",
@@ -137,7 +144,7 @@
     },
     en: {
       title: "Recent tasks", search: "Search titles or folders", showArchived: "Show archived", count: "{n} tasks",
-      more: "{n} more", opening: "Opening…", grouped: "Group by time",
+      more: "{n} more", opening: "Opening…", grouped: "Group by time", groupedSaveFailed: "Could not save the grouping setting.",
       today: "Today", recent: "Within 3 days", older: "Earlier",
       untitled: "Untitled task", running: "Running", attention: "Needs attention", connecting: "Loading tasks…",
       emptyTitle: "No tasks", emptyHint: "New tasks show up here automatically.", noMatch: "No matching tasks",
@@ -447,6 +454,16 @@
     $("grouped-label").textContent = t("grouped");
     $("search").placeholder = t("search");
     $("archived-label").textContent = t("showArchived");
+    // 视图模型里的分组开关是权威值（扩展进程存在宿主设置里，关掉面板、重启都保留）。
+    // 用户刚勾选、扩展侧还没把设置写回去时，本地值领先于模型：这时不用模型覆盖勾选框，
+    // 否则勾选会被弹回去。模型跟上来（值一致）后交还控制权。
+    const modelGrouped = model?.grouped === true;
+    if (state.grouped === modelGrouped) {
+      state.groupedPending = false;
+    } else if (!state.groupedPending) {
+      state.grouped = modelGrouped;
+    }
+    $("grouped").checked = state.grouped === true;
     renderNotice(currentNotice());
     if (!model || (model.list.phase === "connecting" && model.counts.total === 0)) { renderState(t("connecting")); return; }
     // 订阅失败（未授权等）：原因和入口都在提示条里，列表区不再显示误导性的空态文案。
@@ -463,7 +480,7 @@
       return;
     }
     const list = el("ul", "", null);
-    if (state.grouped) {
+    if (state.grouped === true) {
       // 分组视图：组头 + 组内任务行。分组只改变渲染结构，不影响每行的点击行为。
       for (const group of groupTasks(visible)) {
         const item = el("li", "group", null);
@@ -483,6 +500,29 @@
   }
 
   // ---------------------------------------------------------------- 事件
+  /**
+   * 保存分组开关：写进宿主的插件设置，扩展进程负责持久化。
+   * 保存失败要如实说，并把勾选框弹回原值（模型里的值才是权威）。
+   * @param {boolean} value
+   */
+  async function saveGrouped(value) {
+    let saved = false;
+    try {
+      // rt.call 已经把工具结果解包成结构化内容，这里不要再解一次。
+      const data = await rt.call("setGrouped", { grouped: value });
+      saved = data !== null && data.ok === true;
+      if (!saved) state.notice = { key: "groupedSaveFailed" };
+    } catch {
+      state.notice = { key: "groupedSaveFailed" };
+    }
+    if (!saved) {
+      // 没存上：交还控制权，勾选框弹回模型里的值。
+      state.groupedPending = false;
+      state.grouped = state.model?.grouped === true;
+      render();
+    }
+  }
+
   /**
    * 列表区的点击：点一行就打开它。
    *
@@ -510,7 +550,13 @@
   function start() {
     $("search").addEventListener("input", () => { state.query = $("search").value; render(); });
     $("archived").addEventListener("change", () => { state.showArchived = $("archived").checked; render(); });
-    $("grouped").addEventListener("change", () => { state.grouped = $("grouped").checked; render(); });
+    $("grouped").addEventListener("change", () => {
+      const value = $("grouped").checked;
+      state.grouped = value;
+      state.groupedPending = true;
+      render();
+      void saveGrouped(value);
+    });
     $("notice-action").addEventListener("click", async () => {
       try {
         const data = await rt.call("requestGrant", {});

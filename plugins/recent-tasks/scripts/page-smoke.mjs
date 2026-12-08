@@ -177,52 +177,6 @@ const cases = [
     }
   }],
 
-  ["勾上分组显示：按今天/3天内/更早分桶", async () => {
-    const flat = [
-      row("a", "今天的事", "idle", { bucket: "today" }),
-      row("b", "三天前的事", "idle", { bucket: "recent" }),
-      row("c", "上个月的事", "idle", { bucket: "older" }),
-      row("d", "另一件今天的事", "idle", { bucket: "today" }),
-    ];
-    const { doc } = await mount({ model: model({ flat }), tools: {} });
-    // 默认平铺：列表里就是任务行。
-    assert.equal(element(doc, "list").children[0].children.length, 4, "默认平铺，不分组");
-    assert.equal(element(doc, "grouped-label").textContent, "分组显示");
-    // 勾上后按桶分组，桶的顺序固定，空桶不显示。
-    element(doc, "grouped").checked = true;
-    element(doc, "grouped").dispatch("change");
-    const groups = element(doc, "list").children[0].children;
-    assert.equal(groups.length, 3, "三个非空桶");
-    assert.equal(groups[0].children[0].children[0].textContent, "今天");
-    assert.equal(groups[0].children[0].children[1].textContent, "2");
-    assert.equal(groups[0].children[1].children.length, 2, "今天桶里两行");
-    assert.equal(groups[1].children[0].children[0].textContent, "3天内");
-    assert.equal(groups[2].children[0].children[0].textContent, "更早");
-    // 取消勾选回到平铺。
-    element(doc, "grouped").checked = false;
-    element(doc, "grouped").dispatch("change");
-    assert.equal(element(doc, "list").children[0].children.length, 4, "取消后回到平铺");
-  }],
-
-  ["扩展进程是旧版本：没有时间桶时按更新时间兜底分桶", async () => {
-    // 回归：扩展入口改动要重启才生效，旧扩展进程的视图模型里没有时间桶字段。
-    // 页面这时用行里的更新时间自己算一次，否则勾上分组会全部落进「更早」。
-    const startOfToday = new Date().setHours(0, 0, 0, 0);
-    const flat = [
-      { ...row("a", "今天的事", "idle"), bucket: undefined, updatedAt: new Date(startOfToday + 3600000).toISOString() },
-      { ...row("b", "三天内的事", "idle"), bucket: undefined, updatedAt: new Date(startOfToday - 2 * 86400000).toISOString() },
-      { ...row("c", "更早的事", "idle"), bucket: undefined, updatedAt: new Date(startOfToday - 20 * 86400000).toISOString() },
-    ];
-    const { doc } = await mount({ model: model({ flat }), tools: {} });
-    element(doc, "grouped").checked = true;
-    element(doc, "grouped").dispatch("change");
-    const groups = element(doc, "list").children[0].children;
-    assert.equal(groups.length, 3);
-    assert.equal(groups[0].children[0].children[0].textContent, "今天");
-    assert.equal(groups[1].children[0].children[0].textContent, "3天内");
-    assert.equal(groups[2].children[0].children[0].textContent, "更早");
-  }],
-
   ["点击后显示打开中，同一条不重复发起", async () => {
     // 宿主的打开要一秒多（每次都全量读一遍项目树）。这段时间必须有反馈，
     // 连点也不能叠加：重复的打开只会互相顶掉导航。

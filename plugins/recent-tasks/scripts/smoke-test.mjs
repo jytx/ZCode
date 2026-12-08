@@ -26,8 +26,29 @@ const cases = [
     assert.deepEqual(host.readModel().flat, []);
     assert.deepEqual(host.readModel().list, { phase: "connecting", errorCode: null });
     assert.deepEqual(Object.keys(host.definition.tools).sort(), [
-      "openTask", "requestGrant",
+      "openTask", "requestGrant", "setGrouped",
     ]);
+  }],
+
+  ["分组开关存在宿主设置里：读出来、写回去", async () => {
+    // 关掉面板、重启 ZCode 都保留，靠的是宿主按插件 userConfig 持久化的设置。
+    const host = await setup({ settings: { grouped: true } });
+    assert.equal(host.readModel().grouped, true, "设置里的值进视图模型");
+    assert.deepEqual(await host.runTool("setGrouped", { grouped: false }), { ok: true, grouped: false });
+    assert.equal(host.settingsValues.grouped, false, "写回宿主设置");
+    assert.equal(host.readModel().grouped, false, "视图模型跟着更新");
+  }],
+
+  ["保存分组设置失败：如实返回错误，不假装成功", async () => {
+    const host = await setup({});
+    host.failSettings();
+    assert.deepEqual(await host.runTool("setGrouped", { grouped: true }), {
+      ok: false,
+      grouped: false,
+      code: "invalid-input",
+      message: "boom",
+    });
+    assert.equal(host.readModel().grouped, false, "失败的保存不改变状态");
   }],
 
   ["snapshot 整份替换并按更新时间降序，角标取待处理数", async () => {

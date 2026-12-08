@@ -166,6 +166,16 @@
     $("grouped-label").textContent = t("grouped");
     $("search").placeholder = t("search");
     $("archived-label").textContent = t("showArchived");
+    // 视图模型里的分组开关是权威值（扩展进程存在宿主设置里，关掉面板、重启都保留）。
+    // 用户刚勾选、扩展侧还没把设置写回去时，本地值领先于模型：这时不用模型覆盖勾选框，
+    // 否则勾选会被弹回去。模型跟上来（值一致）后交还控制权。
+    const modelGrouped = model?.grouped === true;
+    if (state.grouped === modelGrouped) {
+      state.groupedPending = false;
+    } else if (!state.groupedPending) {
+      state.grouped = modelGrouped;
+    }
+    $("grouped").checked = state.grouped === true;
     renderNotice(currentNotice());
     if (!model || (model.list.phase === "connecting" && model.counts.total === 0)) { renderState(t("connecting")); return; }
     // 订阅失败（未授权等）：原因和入口都在提示条里，列表区不再显示误导性的空态文案。
@@ -182,7 +192,7 @@
       return;
     }
     const list = el("ul", "", null);
-    if (state.grouped) {
+    if (state.grouped === true) {
       // 分组视图：组头 + 组内任务行。分组只改变渲染结构，不影响每行的点击行为。
       for (const group of groupTasks(visible)) {
         const item = el("li", "group", null);
@@ -202,6 +212,29 @@
   }
 
   // ---------------------------------------------------------------- 事件
+  /**
+   * 保存分组开关：写进宿主的插件设置，扩展进程负责持久化。
+   * 保存失败要如实说，并把勾选框弹回原值（模型里的值才是权威）。
+   * @param {boolean} value
+   */
+  async function saveGrouped(value) {
+    let saved = false;
+    try {
+      // rt.call 已经把工具结果解包成结构化内容，这里不要再解一次。
+      const data = await rt.call("setGrouped", { grouped: value });
+      saved = data !== null && data.ok === true;
+      if (!saved) state.notice = { key: "groupedSaveFailed" };
+    } catch {
+      state.notice = { key: "groupedSaveFailed" };
+    }
+    if (!saved) {
+      // 没存上：交还控制权，勾选框弹回模型里的值。
+      state.groupedPending = false;
+      state.grouped = state.model?.grouped === true;
+      render();
+    }
+  }
+
   /**
    * 列表区的点击：点一行就打开它。
    *
@@ -229,7 +262,13 @@
   function start() {
     $("search").addEventListener("input", () => { state.query = $("search").value; render(); });
     $("archived").addEventListener("change", () => { state.showArchived = $("archived").checked; render(); });
-    $("grouped").addEventListener("change", () => { state.grouped = $("grouped").checked; render(); });
+    $("grouped").addEventListener("change", () => {
+      const value = $("grouped").checked;
+      state.grouped = value;
+      state.groupedPending = true;
+      render();
+      void saveGrouped(value);
+    });
     $("notice-action").addEventListener("click", async () => {
       try {
         const data = await rt.call("requestGrant", {});

@@ -13,7 +13,8 @@
 // - 类型用 JSDoc 表达：扩展入口由宿主动态 import，纯 JS、无构建链（与仓库内其他本地插件一致）。
 
 import { applyListEvent, emptyList } from "./taskList.mjs";
-import { buildCounts, buildViewModel } from "./viewModel.mjs";
+import { buildViewModel } from "./viewModel.mjs";
+import { createBadgeRefresher } from "./badge.mjs";
 import { emptyMemory, findEntry, readMemory } from "./memory.mjs";
 import { createTools, describeError, readCode } from "./tools.mjs";
 
@@ -83,6 +84,9 @@ const NOTIFY_INTERVAL_MS = 300;
  *                              onError?: (error: HostError) => void): {dispose(): void},
  *             openSession(input: {sessionId: string}): Promise<{status: "opened" | "unavailable", reason?: string}>}} sessions
  * @property {{request(): Promise<{granted: string[]}>}} grants
+ * @property {{get(): Promise<{values: Record<string, string | number | boolean>}>,
+ *             update(input: {values?: Record<string, string | number | boolean>, clear?: string[]}): Promise<void>,
+ *             onDidChange(listener: (settings: {values: Record<string, string | number | boolean>}) => void): {dispose(): void}}} settings
  */
 
 // ---------------------------------------------------------------------------
@@ -103,6 +107,8 @@ export async function activate(ctx) {
   const memoryBox = { current: emptyMemory() };
   /** @type {string} */
   let locale = "zh-CN"; // ctx.env.get 返回前的过渡值
+  /** 是否按时间分组显示：来自插件设置（宿主持久化，关掉面板、重启都保留）。 */
+  let grouped = false;
   /** @type {{dispose(): void} | null} */
   let listSubscription = null;
   /** 打开中的视图实例：列表变化时逐个通知。 @type {Set<ViewInstance>} */
@@ -118,49 +124,37 @@ export async function activate(ctx) {
       list,
       listState,
       locale,
+      grouped,
       lookupLastOpened: (key) => findEntry(memoryBox.current, key),
     });
 
+  /** 记住分组开关的当前值；tools.mjs 保存设置后调用。 @param {boolean} value */
+  const applyGrouped = (value) => {
+    grouped = value;
+  };
+
   /**
-   * 把待处理任务数写到左侧导航入口的角标与悬停说明。
-   *
-   * 这里只做统计（buildCounts），不构建完整视图模型：视图模型要把几百行逐条做本地化格式化，
-   * 而角标只要四个数字。统计结果用计数键去重，数字没变就不重复写宿主（写宿主要走 IPC）。
+   * 读插件设置里的分组开关。读不到就用默认值，不影响面板其它功能。
    */
-  /** @type {string | null} */
-  let lastSlotCountsKey = null;
-  const refreshSlot = () => {
-    const counts = buildCounts(list, (key) => findEntry(memoryBox.current, key));
-    const countsKey = `${locale}|${counts.needsAttention}/${counts.running}/${counts.unseen}/${counts.unread}`;
-    if (countsKey === lastSlotCountsKey) return;
-    lastSlotCountsKey = countsKey;
-    const zh = locale.toLowerCase().startsWith("zh");
-    const parts = [];
-    if (counts.needsAttention > 0) {
-      parts.push(zh ? `${counts.needsAttention} 个待处理` : `${counts.needsAttention} need attention`);
-    }
-    if (counts.running > 0) parts.push(zh ? `${counts.running} 个运行中` : `${counts.running} running`);
-    if (counts.unseen > 0) parts.push(zh ? `${counts.unseen} 个有新进展` : `${counts.unseen} updated`);
-    if (counts.unread > 0) parts.push(zh ? `${counts.unread} 个未读` : `${counts.unread} unread`);
+  const readGrouped = async () => {
     try {
-      ctx.slots.update(
-        NAV_ITEM_ID,
-        {
-          badge: counts.needsAttention > 0 ? counts.needsAttention : null,
-          tooltip:
-            parts.length === 0
-              ? zh
-                ? "没有待处理或运行中的任务"
-                : "No tasks need attention"
-              : parts.join(zh ? "，" : ", "),
-        },
-        "app",
-      );
+      const settings = await ctx.settings.get();
+      grouped = settings.values.grouped === true;
     } catch (error) {
-      // 角标只是辅助信息：更新失败不能影响列表本身，记一条告警即可。
-      ctx.log.warn(`[recent-tasks] 更新导航角标失败 ${describeError(error)}`);
+      ctx.log.warn(`[recent-tasks] 读取插件设置失败 ${describeError(error)}`);
     }
   };
+
+  /**
+   * 把待处理任务数写到左侧导航入口的角标与悬停说明（实现见 badge.mjs）。
+   */
+  const refreshSlot = createBadgeRefresher({
+    ctx,
+    getList: () => list,
+    getLocale: () => locale,
+    getMemory: () => memoryBox.current,
+    navItemId: NAV_ITEM_ID,
+  });
 
   /**
    * 数据变了：通知所有打开中的页面重新读取视图模型。
@@ -230,7 +224,7 @@ export async function activate(ctx) {
   };
 
   const tools = createTools(
-    { extension: ctx.extension, log: ctx.log, sessions: ctx.sessions, grants: ctx.grants },
+    { extension: ctx.extension, log: ctx.log, sessions: ctx.sessions, grants: ctx.grants, settings: ctx.settings },
     {
       getList: () => list,
       getListState: () => listState,
@@ -242,6 +236,7 @@ export async function activate(ctx) {
       },
       subscribeList,
       refocusView,
+      applyGrouped,
     },
   );
 
@@ -275,6 +270,11 @@ export async function activate(ctx) {
         inputSchema: { type: "object", properties: {} },
         run: tools.requestGrant,
       },
+      setGrouped: {
+        description: "保存「分组显示」开关：勾上后按时间分桶（今天 / 3天内 / 更早）显示",
+        inputSchema: { type: "object", properties: { grouped: { type: "boolean" } }, required: ["grouped"] },
+        run: tools.setGrouped,
+      },
     },
     resources: {
       [stateUri]: { mimeType: "application/json", read: () => JSON.stringify(currentViewModel()) },
@@ -283,6 +283,13 @@ export async function activate(ctx) {
 
   // 记忆是插件自己的数据，读失败不影响面板。
   memoryBox.current = await readMemory(ctx.extension.dataPath);
+  // 分组开关存在宿主设置里：关掉面板、重启 ZCode 都保留。
+  await readGrouped();
+  // 设置在别处被改（例如插件设置页）也要同步到面板。
+  ctx.settings.onDidChange((settings) => {
+    grouped = settings.values.grouped === true;
+    notifyViews();
+  });
   subscribeList();
 }
 
