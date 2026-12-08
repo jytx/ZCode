@@ -358,6 +358,21 @@
 
   // ---------------------------------------------------------------- 渲染
   /**
+   * 这一行算不算未读。
+   *
+   * 宿主给了未读标记就用它（精确：宿主在任务后台跑完、用户还没看时写标记）。
+   * 发布版宿主不下发这个字段，这时用近似判定：任务已经跑完（不是运行中、不是等处理）、
+   * 该工作区上次打开之后它又更新过、而且不是上次看的那一条——即「跑完了没点」。
+   * @param {import("./panel-core.mjs").Task} task
+   * @returns {boolean}
+   */
+  function isUnread(task) {
+    if (task.unread === true) return true;
+    if (task.status !== "idle") return false;
+    return task.unseen === true && task.lastOpened !== true;
+  }
+
+  /**
    * 行首的状态点：未读是实心蓝点，已读是空心点。
    * 两行（标题、次要信息）都在行首留同样宽的槽位，标题与目录名才左右对齐。
    * @param {import("./panel-core.mjs").Task} task
@@ -365,8 +380,9 @@
    */
   function renderDotSlot(task) {
     const slot = el("span", "row-dot", null);
-    const mark = el("span", task.unread ? "dot-unread" : "dot-read", null);
-    mark.title = t(task.unread ? "unread" : "read");
+    const unread = isUnread(task);
+    const mark = el("span", unread ? "dot-unread" : "dot-read", null);
+    mark.title = t(unread ? "unread" : "read");
     slot.appendChild(mark);
     return slot;
   }

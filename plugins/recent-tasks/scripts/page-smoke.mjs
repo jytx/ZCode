@@ -49,6 +49,26 @@ const cases = [
     assert.equal(noticeText(doc), null);
   }],
 
+  ["发布版没有未读标记时：用「已完结且有新进展」近似判断未读", async () => {
+    // 发布版宿主不下发未读标记，插件这时用近似判定：
+    // 已完结 + 该工作区上次打开之后它又更新过 + 不是上次看的那条 = 跑完了没点。
+    const { doc } = await mount({
+      model: model({
+        flat: [
+          row("a", "跑完了没点", "idle", { unseen: true }),
+          row("b", "上次看的那条", "idle", { unseen: true, lastOpened: true }),
+          row("c", "还在跑", "running", { unseen: true }),
+          row("d", "跑完了但看过了", "idle", { unseen: false }),
+        ],
+      }),
+      tools: {},
+    });
+    assert.equal(dotKind(doc, 0), "unread", "跑完没点的标实心点");
+    assert.equal(dotKind(doc, 1), "read", "上次看的那条不标");
+    assert.equal(dotKind(doc, 2), "read", "还在跑的不标");
+    assert.equal(dotKind(doc, 3), "read", "没有新进展的不标");
+  }],
+
   ["未读是实心蓝点，已读是空心点，两行左对齐", async () => {
     // 回归：蓝点曾经在标题前留固定宽度的空槽位，标题整体右移，和下一行的目录名对不齐。
     // 现在行首是状态点（未读实心、已读空心），两行都留同样宽的槽位，标题与目录名对齐。
