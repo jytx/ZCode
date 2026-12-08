@@ -418,6 +418,49 @@ function run(command, args, envPatch = {}) {
   });
 }
 
+/**
+ * @typedef {Object} DesktopBundleBuildStep
+ * @property {string} label 步骤标签
+ * @property {string} command 执行的命令
+ * @property {string[]} args 命令参数
+ */
+
+/**
+ * 打包前的构建步骤计划。
+ *
+ * 纯函数：只根据 skip 开关返回步骤列表，不读环境、不执行命令、不修改入参。
+ *
+ * 资源准备（prepare:runtime-assets）与桌面端构建（build:no-runtime-assets）各只出现一次。
+ * desktop 的 build 脚本是 prepare:runtime-assets && build:no-runtime-assets，
+ * 在已经单独执行过资源准备后再调用 build 会把 agent bundle 重跑一遍
+ * （zcode-cli bundle + 9 个官方插件 runtime，单轮约 90 秒）。
+ * 详见 docs/electron/desktop-bundle.md「构建步骤去重」。
+ *
+ * @param {{ skipPrepare: boolean, skipBuild: boolean }} options
+ * @returns {DesktopBundleBuildStep[]}
+ */
+export function createDesktopBundleBuildPlan({ skipPrepare, skipBuild }) {
+  const plan = [];
+
+  if (!skipPrepare) {
+    plan.push({
+      label: "prepare-runtime-assets",
+      command: pnpmCommand,
+      args: ["prepare:runtime-assets"],
+    });
+  }
+
+  if (!skipBuild) {
+    plan.push({
+      label: "desktop-build",
+      command: pnpmCommand,
+      args: ["build:no-runtime-assets"],
+    });
+  }
+
+  return plan;
+}
+
 function findBuiltArtifact(os, arch) {
   const distRoot = desktopDistRoot;
   const extensions = artifactExtensionsByOs[os] ?? [];
@@ -767,12 +810,9 @@ async function main() {
     process.exit(0);
   }
 
-  if (!skipPrepare) {
-    run(pnpmCommand, ["prepare:runtime-assets"], buildEnv);
-  }
-
-  if (!skipBuild) {
-    run(pnpmCommand, ["build"], buildEnv);
+  // 构建步骤由纯函数计划给出：资源准备与桌面端构建各只执行一次。
+  for (const step of createDesktopBundleBuildPlan({ skipPrepare, skipBuild })) {
+    run(step.command, step.args, buildEnv);
   }
 
   await runTimedAsync("bundle:electron-builder", () =>

@@ -100,6 +100,35 @@ pnpm bundle:desktop -- --os mac --arch arm64 --skip-prepare --skip-build
 ZCODE_SKIP_PREPARE=1 ZCODE_SKIP_BUILD=1 pnpm bundle:desktop
 ```
 
+## 构建步骤去重
+
+桌面打包链路上有三段昂贵步骤，同一轮构建里每段只允许执行一次：
+
+| 步骤             | 入口                      | 成本                                                     |
+| ---------------- | ------------------------- | -------------------------------------------------------- |
+| runtime 资产准备 | `prepare:runtime-assets`  | 约 90 秒（zcode-cli bundle + 9 个官方插件 runtime）      |
+| 桌面端构建       | `build:no-runtime-assets` | tsup（main/host/preload/scheduler 等）+ vite（renderer） |
+| 安装包产出       | `electron-builder`        | 约 4 分钟（打包 + afterPack 校验 + DMG/zip 与 blockmap） |
+
+规则：
+
+1. `packages/desktop/scripts/bundle.mjs` 里，资源准备与桌面端构建分别对应
+   `prepare:runtime-assets` 与 `build:no-runtime-assets`，两者合起来等价于 desktop 的
+   `build` 脚本（`prepare:runtime-assets && build:no-runtime-assets`）。bundle 脚本必须
+   直接调用 `build:no-runtime-assets`，不得在已单独执行 `prepare:runtime-assets` 之后
+   再调用 `pnpm build`；后者会再次触发 `prepare:runtime-assets`，把 agent bundle 重跑一遍。
+2. `--skip-prepare` 必须真正跳过资源准备。资源准备只由 bundle 脚本显式调用时才成立；
+   `--skip-build` 只跳过桌面端构建，不隐含资源准备。
+3. 本地 Preview 打包脚本（本地私有文件 `scripts/build-desktop-preview.sh`，未纳入仓库）的编排固定为
+   `pnpm bootstrap` → `pnpm bundle:desktop -- --skip-prepare --skip-build`。
+   `pnpm bootstrap` 已经完成 submodule 初始化、依赖安装、`prepare:runtime-assets` 与
+   `build:no-runtime-assets`，打包阶段必须复用产物，不得重复执行。
+4. 目标平台（`ZCODE_TARGET_OS` / `ZCODE_TARGET_ARCH`）在整个编排中只声明一次，
+   bootstrap 阶段与打包阶段使用同一组值，避免交叉打包时资产与产物平台不一致。
+5. 依赖安装由 `pnpm bootstrap` 统一负责。它在 submodule 初始化之后执行，能覆盖
+   `apps/zcode-cli` 子模块引入的依赖；编排里不得在 bootstrap 之前单独执行
+   `pnpm install`。
+
 ## 生产产物安全收口
 
 - `packages/desktop/scripts/run-production-build.mjs` 必须为 `tsup` 和 `vite build` 显式注入
