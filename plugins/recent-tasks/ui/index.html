@@ -22,8 +22,11 @@
     --border-strong: var(--color-border-secondary, var(--fb-border-strong));
     --info: var(--color-text-info, var(--fb-info));
     --warning: var(--color-text-warning, var(--fb-warning)); --brand: var(--color-primary, var(--fb-brand));
-    /* 实心点的蓝：宿主没投影 --color-icon-blue，用信息色兜底。 */
-    --blue: var(--color-icon-blue, var(--color-text-info, var(--fb-info)));
+    /* 未读点的蓝：固定用自己的蓝，不跟宿主的 info 色走。
+       宿主投影给插件的 info 色取自品牌色（--color-brand），zai 主题的品牌色是黑的，
+       未读点会变成小黑点；侧栏用的终端蓝（--color-terminal-bright-blue）没有投影给插件，
+       而投影的变量键是 MCP SDK 的封闭枚举，加不进去。 */
+    --blue: var(--fb-info);
     --brand-fg: var(--color-primary-foreground, #ffffff); --font: var(--font-sans, -apple-system, "Segoe UI", "PingFang SC", sans-serif); }
   * { box-sizing: border-box; } html, body { height: 100%; }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.5 var(--font); display: flex; flex-direction: column; }
