@@ -1,0 +1,255 @@
+<!doctype html>
+<!-- 任务看板页面（扩展视图，docs/plugins/extension-host.md §8）。
+     运行在宿主沙箱（CSP default-src none）：样式与脚本全部内联，禁止外部资源；沙箱只服务这一个 HTML 文件。
+     数据只经 window.zcode.callTool 调视图工具（设计文档 13.5）：读走 getBoard（每 5 秒一次），改走各写工具。
+     文案由扩展进程经 getTexts 下发：带 data-text / data-placeholder / data-aria 的元素由脚本按文案填写，
+     这里预置的中文只是取不到文案时的兜底。
+     任务标题、详细说明、汇报文本都来自模型输出：脚本只用 textContent 写入，这个模板里没有拼接它们的位置。 -->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>任务看板</title>
+    <style>
+/* 颜色优先用宿主下发的主题变量（握手后写入 :root，键名是 MCP Apps 的标准样式变量）；握手完成前或变量缺失时 用两套回退值，由 data-theme 切换。data-theme 由宿主在下发文档时预置（首帧即正确明暗），握手后页面再按 hostContext.theme 更新——这里不写死它，写死了宿主就不会预置。 */
+:root {
+color-scheme: light; --fb-bg: #ffffff; --fb-surface: #f6f7f8; --fb-hover: #eceef1; --fb-fg: #1f2328; --fb-subtle: #6a737d; --fb-border: #d8dce1; --fb-brand: #1f6feb; --fb-brand-fg: #ffffff; --fb-info: #1f6feb; --fb-warning: #9a6700; --fb-danger: #cf222e; --fb-success: #1a7f37;
+}
+[data-theme="dark"] {
+color-scheme: dark; --fb-bg: #1b1d21; --fb-surface: #22252a; --fb-hover: #2a2e35; --fb-fg: #e8eaed; --fb-subtle: #9aa0a8; --fb-border: #33373e; --fb-brand: #5b9cf8; --fb-brand-fg: #0c1220; --fb-info: #6ea8fe; --fb-warning: #d4a72c; --fb-danger: #f85149; --fb-success: #3fb950;
+}
+:root {
+--bg: var(--color-background-primary, var(--fb-bg)); --surface: var(--color-background-secondary, var(--fb-surface)); --hover: var(--color-background-ghost, var(--fb-hover)); --fg: var(--color-text-primary, var(--fb-fg)); --subtle: var(--color-text-secondary, var(--fb-subtle)); --border: var(--color-border-primary, var(--fb-border)); --brand: var(--color-background-inverse, var(--fb-brand)); --brand-fg: var(--color-text-inverse, var(--fb-brand-fg)); --info: var(--color-text-info, var(--fb-info)); --warning: var(--color-text-warning, var(--fb-warning)); --danger: var(--color-text-danger, var(--fb-danger)); --success: var(--color-text-success, var(--fb-success)); --radius: var(--border-radius-md, 6px); --font: var(--font-sans, -apple-system, "Segoe UI", "PingFang SC", sans-serif);
+}
+* {
+box-sizing: border-box;
+}
+html,
+body {
+height: 100%;
+}
+body {
+margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.5 var(--font); display: flex; flex-direction: column;
+}
+h1 {
+margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap;
+}
+.topbar {
+display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border);
+}
+.topbar-state {
+flex: 1; min-width: 0; font-size: 12px; color: var(--subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* 提示条与展开区都可能带 display 规则：一律写成 :not([hidden])，作者样式才不会盖过 hidden 属性。 */
+.banner:not([hidden]) {
+display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 16px; font-size: 12px; color: var(--subtle); border-bottom: 1px solid var(--border);
+}
+.banner > span {
+flex: 1; min-width: 0; word-break: break-word;
+}
+.banner-danger {
+color: var(--danger);
+}
+.banner-warning {
+color: var(--warning);
+}
+.banner-info {
+color: var(--info);
+}
+#scan-error:not([hidden]) > span {
+white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.btn {
+border: 1px solid var(--border); border-radius: var(--radius); background: transparent; color: var(--fg); font: inherit; font-size: 12px; padding: 3px 10px; cursor: pointer; white-space: nowrap;
+}
+.btn:hover:not(:disabled) {
+background: var(--hover);
+}
+.btn:disabled {
+opacity: 0.5; cursor: default;
+}
+.btn-primary {
+border-color: transparent; background: var(--brand); color: var(--brand-fg);
+}
+.btn-primary:hover:not(:disabled) {
+background: var(--brand); filter: brightness(1.08);
+}
+.btn-ghost {
+border-color: transparent; color: var(--subtle);
+}
+.btn-link {
+border: none; background: none; padding: 0; color: var(--info); font: inherit; cursor: pointer; text-align: left;
+}
+.input, .select,
+.area {
+border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--fg); font: inherit; font-size: 12px; padding: 3px 8px; min-width: 0;
+}
+.input:focus, .select:focus,
+.area:focus {
+outline: none; border-color: var(--info);
+}
+.area {
+width: 100%; resize: vertical;
+}
+.filters {
+display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px 0;
+}
+.segments {
+display: flex; flex-wrap: wrap; gap: 2px;
+}
+.segment {
+border: none; border-radius: var(--radius); background: transparent; color: var(--subtle); font: inherit; font-size: 12px; padding: 2px 8px; cursor: pointer; white-space: nowrap;
+}
+.segment:hover {
+background: var(--hover);
+}
+.segment[aria-pressed="true"] {
+background: var(--hover); color: var(--fg);
+}
+.segment-count {
+margin-left: 3px; font-size: 11px;
+}
+.composer {
+display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 16px 0;
+}
+.composer .input {
+flex: 1 1 220px;
+}
+.hint {
+margin: 0; padding: 0 16px 8px; font-size: 12px; color: var(--subtle);
+}
+main {
+flex: 1; overflow-y: auto; padding: 4px 12px 12px;
+}
+.state {
+padding: 40px 24px; text-align: center; color: var(--subtle); display: flex; flex-direction: column; gap: 4px;
+}
+.state strong {
+font-size: 13px; color: var(--fg);
+}
+.group {
+margin-top: 8px;
+}
+.group-head {
+display: flex; align-items: center; gap: 6px; padding: 4px 4px;
+}
+.group-title {
+flex: 0 1 auto; min-width: 0; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--fg);
+}
+.cards {
+list-style: none; margin: 0; padding: 0;
+}
+.card {
+border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 6px; background: var(--bg);
+}
+.card-head {
+display: flex; align-items: center; gap: 6px; padding: 6px 10px; cursor: pointer;
+}
+.card-head:hover,
+.card-head:focus-visible {
+background: var(--hover); outline: none;
+}
+.caret {
+flex: none; width: 12px; color: var(--subtle);
+}
+.task-id,
+.tag {
+flex: none; font-size: 11px; line-height: 16px; color: var(--subtle);
+}
+.tag {
+padding: 0 6px; border: 1px solid var(--border); border-radius: 999px;
+}
+.tag-info {
+color: var(--info); border-color: currentColor;
+}
+.tag-warning {
+color: var(--warning); border-color: currentColor;
+}
+.tag-danger {
+color: var(--danger); border-color: currentColor;
+}
+.tag-success {
+color: var(--success); border-color: currentColor;
+}
+.card-title {
+flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.card-status {
+flex: none; font-size: 12px; color: var(--subtle);
+}
+.status-todo, .status-claiming,
+.status-running {
+color: var(--info);
+}
+.status-blocked {
+color: var(--warning);
+}
+.status-done {
+color: var(--success);
+}
+.status-failed {
+color: var(--danger);
+}
+.card-meta {
+display: flex; align-items: center; gap: 6px; padding: 0 10px 4px 28px; font-size: 12px; color: var(--subtle);
+}
+.card-actions {
+display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 0 6px 6px 22px;
+}
+.card-body:not([hidden]) {
+padding: 4px 10px 10px 28px; border-top: 1px solid var(--border);
+}
+.field-label {
+display: block; margin: 8px 0 2px; font-size: 12px; color: var(--subtle);
+}
+.field-text {
+margin: 0; white-space: pre-wrap; word-break: break-word;
+}
+.is-empty {
+color: var(--subtle); font-style: italic;
+}
+</style>
+  </head>
+  <body>
+    <header class="topbar">
+      <h1 id="heading" data-text="title">任务看板</h1>
+      <span id="scan-state" class="topbar-state" role="status"></span>
+      <button id="grant" type="button" class="btn" data-text="grant">授权</button>
+      <button id="scan-now" type="button" class="btn" data-text="scanNow">立即扫描</button>
+    </header>
+    <p id="scan-error" class="banner banner-warning" hidden><span></span></p>
+
+    <div class="filters">
+      <div id="status-filter" class="segments" role="group" data-aria="filterLabel"></div>
+      <select id="type-filter" class="select" data-aria="typeLabel"></select>
+      <span id="task-count" class="topbar-state"></span>
+    </div>
+
+    <section class="composer" data-aria="composerLabel">
+      <input
+        id="new-title"
+        type="text"
+        class="input"
+        autocomplete="off"
+        spellcheck="false"
+        data-placeholder="newTitlePlaceholder"
+        data-aria="newTitle"
+      />
+      <select id="new-type" class="select" data-aria="typeLabel"></select>
+      <select id="new-priority" class="select" data-aria="priorityLabel"></select>
+      <select id="new-parent" class="select" data-aria="parentLabel"></select>
+      <button id="add-task" type="button" class="btn btn-primary" data-text="newTask">
+        添加任务
+      </button>
+    </section>
+    <p id="composer-hint" class="hint" hidden></p>
+
+    <p id="notice" class="banner" role="status" hidden>
+      <span id="notice-text"></span>
+      <button id="notice-action" type="button" class="btn btn-ghost" hidden></button>
+    </p>
+
+    <main id="list"></main>
+    <!--__PANEL_SCRIPTS__-->
+  </body>
+</html>

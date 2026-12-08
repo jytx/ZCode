@@ -1,0 +1,57 @@
+{
+  "name": "task-board",
+  "version": "0.1.0",
+  "description": "任务看板：主任务把工作拆成任务发布到看板，插件定时扫描、自动派子任务执行，并把进度汇报回主任务。",
+  "extension": {
+    "engines": { "zcode": "^1.4.0" },
+    "main": "./extension/index.mjs",
+    "activationEvents": ["onAvailable"],
+    "grants": ["sessions.write", "notifications"],
+    "protocols": { "sessions": 1 },
+    "contributes": {
+      "views": [
+        {
+          "id": "board",
+          "title": { "zh-CN": "任务看板", "en-US": "Task board" },
+          "icon": "layers",
+          "scope": "app"
+        },
+        {
+          "id": "settings",
+          "title": { "zh-CN": "看板设置", "en-US": "Board settings" },
+          "scope": "app"
+        }
+      ]
+    }
+  },
+  "slots": {
+    "nav.primary": [
+      {
+        "id": "open-board",
+        "title": { "zh-CN": "任务看板", "en-US": "Task board" },
+        "icon": "layers",
+        "target": { "view": "board" }
+      }
+    ],
+    "sidePane.launcher": [
+      {
+        "id": "open-board-launcher",
+        "title": { "zh-CN": "任务看板", "en-US": "Task board" },
+        "icon": "layers",
+        "target": { "view": "board" }
+      },
+      {
+        "id": "open-settings-launcher",
+        "title": { "zh-CN": "看板设置", "en-US": "Board settings" },
+        "target": { "view": "settings" }
+      }
+    ]
+  },
+  "mcpServers": {
+    "board": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${ZCODE_PLUGIN_ROOT}/server/index.mjs"]
+    }
+  }
+}

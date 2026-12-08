@@ -1,0 +1,2570 @@
+<!doctype html>
+<!-- 任务看板页面（扩展视图，docs/plugins/extension-host.md §8）。
+     运行在宿主沙箱（CSP default-src none）：样式与脚本全部内联，禁止外部资源；沙箱只服务这一个 HTML 文件。
+     数据只经 window.zcode.callTool 调视图工具（设计文档 13.5）：读走 getBoard（每 5 秒一次），改走各写工具。
+     文案由扩展进程经 getTexts 下发：带 data-text / data-placeholder / data-aria 的元素由脚本按文案填写，
+     这里预置的中文只是取不到文案时的兜底。
+     任务标题、详细说明、汇报文本都来自模型输出：脚本只用 textContent 写入，这个模板里没有拼接它们的位置。 -->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>任务看板</title>
+    <style>
+/* 颜色优先用宿主下发的主题变量（握手后写入 :root，键名是 MCP Apps 的标准样式变量）；握手完成前或变量缺失时 用两套回退值，由 data-theme 切换。data-theme 由宿主在下发文档时预置（首帧即正确明暗），握手后页面再按 hostContext.theme 更新——这里不写死它，写死了宿主就不会预置。 */
+:root {
+color-scheme: light; --fb-bg: #ffffff; --fb-surface: #f6f7f8; --fb-hover: #eceef1; --fb-fg: #1f2328; --fb-subtle: #6a737d; --fb-border: #d8dce1; --fb-brand: #1f6feb; --fb-brand-fg: #ffffff; --fb-info: #1f6feb; --fb-warning: #9a6700; --fb-danger: #cf222e; --fb-success: #1a7f37;
+}
+[data-theme="dark"] {
+color-scheme: dark; --fb-bg: #1b1d21; --fb-surface: #22252a; --fb-hover: #2a2e35; --fb-fg: #e8eaed; --fb-subtle: #9aa0a8; --fb-border: #33373e; --fb-brand: #5b9cf8; --fb-brand-fg: #0c1220; --fb-info: #6ea8fe; --fb-warning: #d4a72c; --fb-danger: #f85149; --fb-success: #3fb950;
+}
+:root {
+--bg: var(--color-background-primary, var(--fb-bg)); --surface: var(--color-background-secondary, var(--fb-surface)); --hover: var(--color-background-ghost, var(--fb-hover)); --fg: var(--color-text-primary, var(--fb-fg)); --subtle: var(--color-text-secondary, var(--fb-subtle)); --border: var(--color-border-primary, var(--fb-border)); --brand: var(--color-background-inverse, var(--fb-brand)); --brand-fg: var(--color-text-inverse, var(--fb-brand-fg)); --info: var(--color-text-info, var(--fb-info)); --warning: var(--color-text-warning, var(--fb-warning)); --danger: var(--color-text-danger, var(--fb-danger)); --success: var(--color-text-success, var(--fb-success)); --radius: var(--border-radius-md, 6px); --font: var(--font-sans, -apple-system, "Segoe UI", "PingFang SC", sans-serif);
+}
+* {
+box-sizing: border-box;
+}
+html,
+body {
+height: 100%;
+}
+body {
+margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.5 var(--font); display: flex; flex-direction: column;
+}
+h1 {
+margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap;
+}
+.topbar {
+display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border);
+}
+.topbar-state {
+flex: 1; min-width: 0; font-size: 12px; color: var(--subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* 提示条与展开区都可能带 display 规则：一律写成 :not([hidden])，作者样式才不会盖过 hidden 属性。 */
+.banner:not([hidden]) {
+display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 16px; font-size: 12px; color: var(--subtle); border-bottom: 1px solid var(--border);
+}
+.banner > span {
+flex: 1; min-width: 0; word-break: break-word;
+}
+.banner-danger {
+color: var(--danger);
+}
+.banner-warning {
+color: var(--warning);
+}
+.banner-info {
+color: var(--info);
+}
+#scan-error:not([hidden]) > span {
+white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.btn {
+border: 1px solid var(--border); border-radius: var(--radius); background: transparent; color: var(--fg); font: inherit; font-size: 12px; padding: 3px 10px; cursor: pointer; white-space: nowrap;
+}
+.btn:hover:not(:disabled) {
+background: var(--hover);
+}
+.btn:disabled {
+opacity: 0.5; cursor: default;
+}
+.btn-primary {
+border-color: transparent; background: var(--brand); color: var(--brand-fg);
+}
+.btn-primary:hover:not(:disabled) {
+background: var(--brand); filter: brightness(1.08);
+}
+.btn-ghost {
+border-color: transparent; color: var(--subtle);
+}
+.btn-link {
+border: none; background: none; padding: 0; color: var(--info); font: inherit; cursor: pointer; text-align: left;
+}
+.input, .select,
+.area {
+border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--fg); font: inherit; font-size: 12px; padding: 3px 8px; min-width: 0;
+}
+.input:focus, .select:focus,
+.area:focus {
+outline: none; border-color: var(--info);
+}
+.area {
+width: 100%; resize: vertical;
+}
+.filters {
+display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px 0;
+}
+.segments {
+display: flex; flex-wrap: wrap; gap: 2px;
+}
+.segment {
+border: none; border-radius: var(--radius); background: transparent; color: var(--subtle); font: inherit; font-size: 12px; padding: 2px 8px; cursor: pointer; white-space: nowrap;
+}
+.segment:hover {
+background: var(--hover);
+}
+.segment[aria-pressed="true"] {
+background: var(--hover); color: var(--fg);
+}
+.segment-count {
+margin-left: 3px; font-size: 11px;
+}
+.composer {
+display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 16px 0;
+}
+.composer .input {
+flex: 1 1 220px;
+}
+.hint {
+margin: 0; padding: 0 16px 8px; font-size: 12px; color: var(--subtle);
+}
+main {
+flex: 1; overflow-y: auto; padding: 4px 12px 12px;
+}
+.state {
+padding: 40px 24px; text-align: center; color: var(--subtle); display: flex; flex-direction: column; gap: 4px;
+}
+.state strong {
+font-size: 13px; color: var(--fg);
+}
+.group {
+margin-top: 8px;
+}
+.group-head {
+display: flex; align-items: center; gap: 6px; padding: 4px 4px;
+}
+.group-title {
+flex: 0 1 auto; min-width: 0; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--fg);
+}
+.cards {
+list-style: none; margin: 0; padding: 0;
+}
+.card {
+border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 6px; background: var(--bg);
+}
+.card-head {
+display: flex; align-items: center; gap: 6px; padding: 6px 10px; cursor: pointer;
+}
+.card-head:hover,
+.card-head:focus-visible {
+background: var(--hover); outline: none;
+}
+.caret {
+flex: none; width: 12px; color: var(--subtle);
+}
+.task-id,
+.tag {
+flex: none; font-size: 11px; line-height: 16px; color: var(--subtle);
+}
+.tag {
+padding: 0 6px; border: 1px solid var(--border); border-radius: 999px;
+}
+.tag-info {
+color: var(--info); border-color: currentColor;
+}
+.tag-warning {
+color: var(--warning); border-color: currentColor;
+}
+.tag-danger {
+color: var(--danger); border-color: currentColor;
+}
+.tag-success {
+color: var(--success); border-color: currentColor;
+}
+.card-title {
+flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.card-status {
+flex: none; font-size: 12px; color: var(--subtle);
+}
+.status-todo, .status-claiming,
+.status-running {
+color: var(--info);
+}
+.status-blocked {
+color: var(--warning);
+}
+.status-done {
+color: var(--success);
+}
+.status-failed {
+color: var(--danger);
+}
+.card-meta {
+display: flex; align-items: center; gap: 6px; padding: 0 10px 4px 28px; font-size: 12px; color: var(--subtle);
+}
+.card-actions {
+display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 0 6px 6px 22px;
+}
+.card-body:not([hidden]) {
+padding: 4px 10px 10px 28px; border-top: 1px solid var(--border);
+}
+.field-label {
+display: block; margin: 8px 0 2px; font-size: 12px; color: var(--subtle);
+}
+.field-text {
+margin: 0; white-space: pre-wrap; word-break: break-word;
+}
+.is-empty {
+color: var(--subtle); font-style: italic;
+}
+</style>
+  </head>
+  <body>
+    <header class="topbar">
+      <h1 id="heading" data-text="title">任务看板</h1>
+      <span id="scan-state" class="topbar-state" role="status"></span>
+      <button id="grant" type="button" class="btn" data-text="grant">授权</button>
+      <button id="scan-now" type="button" class="btn" data-text="scanNow">立即扫描</button>
+    </header>
+    <p id="scan-error" class="banner banner-warning" hidden><span></span></p>
+
+    <div class="filters">
+      <div id="status-filter" class="segments" role="group" data-aria="filterLabel"></div>
+      <select id="type-filter" class="select" data-aria="typeLabel"></select>
+      <span id="task-count" class="topbar-state"></span>
+    </div>
+
+    <section class="composer" data-aria="composerLabel">
+      <input
+        id="new-title"
+        type="text"
+        class="input"
+        autocomplete="off"
+        spellcheck="false"
+        data-placeholder="newTitlePlaceholder"
+        data-aria="newTitle"
+      />
+      <select id="new-type" class="select" data-aria="typeLabel"></select>
+      <select id="new-priority" class="select" data-aria="priorityLabel"></select>
+      <select id="new-parent" class="select" data-aria="parentLabel"></select>
+      <button id="add-task" type="button" class="btn btn-primary" data-text="newTask">
+        添加任务
+      </button>
+    </section>
+    <p id="composer-hint" class="hint" hidden></p>
+
+    <p id="notice" class="banner" role="status" hidden>
+      <span id="notice-text"></span>
+      <button id="notice-action" type="button" class="btn btn-ghost" hidden></button>
+    </p>
+
+    <main id="list"></main>
+    <script>
+// 两个面板页面共用的基础部分：页面用的类型与枚举、DOM 构造、共用状态、文案、提示条与渲染注册。
+//
+// 构建时（scripts/build-panels.mjs）第一个内联进看板页与设置页，后面的脚本经 window.__taskBoard 取用。
+// 为什么不用 import / export：宿主沙箱只服务一个 HTML 文件，页面的几段脚本都内联在同一文档里，没有模块系统；
+// 各段按构建顺序执行，靠这个挂载点显式交接。类型从 core 的类型定义引用——JSDoc 的 import 类型只在类型检查时
+// 解析，运行时是注释——同一种数据只有一处定义。
+// 文案不在页面里：扩展进程经 getTexts 下发（extension/texts.mjs），这里只留一份兜底，保证取不到时页面不崩。
+//
+// 类型声明写在最外层（IIFE 之外）：别的页面脚本要用 import("./shared.mjs").X 引用它们，函数作用域里的 typedef
+// 引用不到。为此 SharedApi 的函数签名在这里写全，再由 @type 标注与 IIFE 里的实现互相核对。
+
+"use strict";
+
+/** @typedef {import("../../../core/types.mjs").Task} Task */
+/** @typedef {import("../../../core/types.mjs").TaskStatus} TaskStatus */
+/** @typedef {import("../../../core/types.mjs").Priority} Priority */
+/** @typedef {import("../../../core/types.mjs").Brief} Brief */
+/** @typedef {import("../../../core/types.mjs").ParentInfo} ParentInfo */
+/** @typedef {import("../../../core/config.mjs").BoardConfig} BoardConfig */
+/** @typedef {import("../../../core/config.mjs").ConfigLimits} ConfigLimits */
+
+/** 页面语言：以 zh 开头的 locale 归为 zh，其余为 en。 @typedef {"zh" | "en"} Locale */
+
+/** 两个视图的 id（清单里声明的 view id）。 @typedef {"board" | "settings"} ViewId */
+
+/**
+ * 调度器状态在页面上用到的部分（对应设计文档 13.4 的 SchedulerState）。页面对它判形后使用，
+ * 所以不直接引用 scheduler.mjs 的类型：页面按扩展进程实际返回的字段工作，两边各自独立地做类型检查。
+ * 时刻都是毫秒时间戳。
+ * @typedef {object} SchedulerView
+ * @property {number | null} lastScanAt
+ * @property {number | null} nextScanAt
+ * @property {boolean} running
+ * @property {string} lastError
+ * @property {number} scanCount
+ */
+
+/**
+ * 当前焦点会话，添加任务时主任务的默认值。13.5 只写了字段名没有写形状，页面按 { sessionId, title } 判形。
+ * @typedef {{sessionId: string, title: string}} FocusSession
+ */
+
+/**
+ * 一个数值配置项的范围（来自 core/config.mjs 的 CONFIG_LIMITS）。三个数都可能缺失，缺失为 null。
+ * @typedef {{min: number | null, max: number | null, default: number | null}} LimitView
+ */
+
+/**
+ * 页面用到的任务字段（Task 的子集）。页面只投影这些；其余字段（回执与汇报时刻、阻塞标记等）不进页面。
+ * 用 Pick 而不是另写一份：字段的类型仍然只有 core/types.mjs 里的一处定义。
+ * @typedef {Pick<Task, "id" | "type" | "title" | "details" | "acceptance" | "priority" | "parentSessionId" |
+ *   "status" | "assigneeSessionId" | "resultSummary" | "docsNote" | "docsReported" | "lastError" | "refine" |
+ *   "createdAt" | "updatedAt">} TaskView
+ */
+
+/**
+ * 页面用到的主任务信息（ParentInfo 的子集）。打开会话只要 sessionId，页面不需要会话引用。
+ * @typedef {Pick<ParentInfo, "title" | "missing" | "unreachable">} ParentView
+ */
+
+/** 页面用到的 brief 内容。 @typedef {Pick<Brief, "premise" | "conclusions">} BriefView */
+
+/**
+ * getBoard 的返回经判形后的看板快照：两个页面唯一的数据来源。
+ * @typedef {object} BoardSnapshot
+ * @property {string} locale
+ * @property {BoardConfig} config
+ * @property {TaskView[]} tasks
+ * @property {Record<string, BriefView>} briefs
+ * @property {Record<string, ParentView>} parents
+ * @property {SchedulerView} scheduler
+ * @property {FocusSession | null} focusSession
+ * @property {Record<string, string>} typeLabels
+ * @property {Partial<Record<keyof ConfigLimits, LimitView>>} limits
+ */
+
+/**
+ * 主任务候选：添加任务与编辑 brief 时的下拉选项。
+ * @typedef {object} ParentOption
+ * @property {string} sessionId
+ * @property {string} title 主任务标题；读不到时为空串，由页面用文案兜底
+ * @property {boolean} focused 是不是当前焦点会话
+ */
+
+/**
+ * 顶部的提示条。
+ * @typedef {object} Notice
+ * @property {"error" | "info"} level error 留到用户关闭或下一次操作；info 几秒后自动消失
+ * @property {string} text
+ */
+
+/**
+ * 两个页面共用的状态。任务列表的筛选、表单输入这类页面自己的状态不在这里。
+ * @typedef {object} SharedState
+ * @property {BoardSnapshot | null} snapshot 最近一次读到的看板快照；还没读到时为 null
+ * @property {Locale} locale 界面语言
+ * @property {Record<string, string>} texts 已装入的文案（键 → 文字）
+ * @property {Notice | null} notice
+ * @property {string | null} loadError 最近一次读看板失败的原因；读到之后清空。读取失败时两个页面都在提示条里说明并给「重试」
+ * @property {Set<string>} pending 进行中的动作键：同一个键在途时不再发起第二次
+ */
+
+/**
+ * 本文件挂到 window.__taskBoard 上的对象。后面的脚本按这个类型读取；少写、多写、写错类型都编译不过。
+ * @typedef {object} SharedApi
+ * @property {SharedState} state
+ * @property {readonly TaskStatus[]} TASK_STATUSES 任务状态的全集，顺序见 core/types.mjs
+ * @property {readonly Priority[]} PRIORITIES 优先级全集，从高到低
+ * @property {{reportDetail: readonly BoardConfig["reportDetail"][], reportMode: readonly BoardConfig["reportMode"][]}} CHOICES 两个枚举配置项的可选取值，顺序即下拉里的顺序
+ * @property {(locale: string) => Locale} normalizeLocale
+ * @property {(id: string) => HTMLElement} $
+ * @property {(tag: string, className: string, text: string | null) => HTMLElement} el
+ * @property {(key: string, values?: Record<string, string>) => string} t
+ * @property {(root: ParentNode) => void} applyStaticTexts
+ * @property {(fn: () => void) => void} setRender
+ * @property {() => void} render
+ * @property {(notice: Notice | null) => void} showNotice
+ */
+
+(() => {
+  // ---------------------------------------------------------------- 枚举常量
+  /**
+   * 下面三个枚举是协议层面的固定取值，页面内置一份用于判形与下拉：它们与 core 的定义相同
+   * （core/types.mjs 的 TASK_STATUSES、core/config.mjs 的 CONFIG_CHOICES），页面引不到 core，只能各留一份。
+   */
+  /** @type {TaskStatus[]} */
+  const TASK_STATUSES = ["todo", "claiming", "running", "blocked", "done", "failed", "canceled"];
+  /** @type {Priority[]} */
+  const PRIORITIES = ["high", "medium", "low"];
+  /** @type {SharedApi["CHOICES"]} */
+  const CHOICES = {
+    reportDetail: ["minimal", "brief", "full"],
+    reportMode: ["all", "attention_only", "silent"],
+  };
+
+  // ---------------------------------------------------------------- DOM
+  /** 取页面里带 id 的元素。 @param {string} id @returns {HTMLElement} */
+  const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
+
+  /**
+   * 造一个元素。内容只经 textContent 写入：任务标题、详细说明、汇报文本都来自模型输出，
+   * 页面里任何地方都不把它们拼进 innerHTML，所以不需要转义。
+   * @param {string} tag 标签名
+   * @param {string} className 类名
+   * @param {string | null} text 文字；不需要时传 null
+   * @returns {HTMLElement}
+   */
+  function el(tag, className, text) {
+    return Object.assign(document.createElement(tag), { className, textContent: text });
+  }
+
+  // ---------------------------------------------------------------- 状态与文案
+  /** @type {SharedState} */
+  const state = {
+    snapshot: null,
+    locale: "zh",
+    texts: {},
+    notice: null,
+    loadError: null,
+    pending: new Set(),
+  };
+
+  /**
+   * 兜底文案：getTexts 取不到时（例如扩展进程还是旧版本、没有这个工具）界面仍显示中文而不是一串键名。
+   * 只覆盖骨架；其余键取不到时显示键名，功能照常可用。
+   * @type {Record<string, string>}
+   */
+  const FALLBACK_TEXTS = {
+    loading: "加载中…",
+    retry: "重试",
+    close: "关闭",
+    cancel: "取消",
+    // 文案包还没到时的兜底：设置页首帧就会渲染分类列表，取不到文案时不能把键名显示给用户。
+    noTypes: "还没有分类：请先添加一个分类",
+    loadFailed: "看板数据读取失败：{detail}",
+    badShape: "看板数据的格式不对，无法显示",
+    bridgeMissing: "面板没有连上宿主，请关闭后重新打开本面板",
+    bridgeFailed: "面板没有连上宿主：{detail}",
+    actionFailed: "操作没有完成：{detail}",
+    actionNotOk: "操作没有完成",
+  };
+
+  /**
+   * 语言归一：以 zh 开头用中文，其余用英文（与扩展进程 getTexts 的取法一致）。
+   * @param {string} locale
+   * @returns {Locale}
+   */
+  function normalizeLocale(locale) {
+    return locale.toLowerCase().startsWith("zh") ? "zh" : "en";
+  }
+
+  /**
+   * 取一条文案的模板：已装入的文案优先，其次兜底文案，都没有时为 null。
+   * 用 hasOwn 判断：文案表是普通对象，直接用键取会把原型上的成员（如 constructor）也取出来。
+   * @param {string} key
+   * @returns {string | null}
+   */
+  function lookupText(key) {
+    if (Object.hasOwn(state.texts, key)) return state.texts[key];
+    if (Object.hasOwn(FALLBACK_TEXTS, key)) return FALLBACK_TEXTS[key];
+    return null;
+  }
+
+  /**
+   * 文案模板：{name} 换成 values 里同名的值。取不到的键原样显示键名——页面不崩，也看得出缺了哪条。
+   * @param {string} key
+   * @param {Record<string, string>} [values]
+   * @returns {string}
+   */
+  function t(key, values) {
+    const template = lookupText(key) ?? key;
+    if (values === undefined) return template;
+    return template.replace(/\{(\w+)\}/g, (_match, name) => values[name] ?? "");
+  }
+
+  /**
+   * 把静态文案写进界面。模板里用 data-text（文字）、data-placeholder（输入框提示）、data-aria（无障碍名称）
+   * 标出元素与文案键，这里统一按当前文案填写；取不到文案的元素不动，保留模板里预置的中文。
+   * 每次渲染都调用：语言切换后文案会变，所以不记录「写过没有」。
+   * @param {ParentNode} root 在哪个范围内找；通常是 document
+   */
+  function applyStaticTexts(root) {
+    /** 读元素上标记的文案键；没有标记或没有这条文案时为 null。 @param {Element} node @param {string} marker */
+    const textKey = (node, marker) => {
+      const key = node.getAttribute(marker);
+      return key !== null && lookupText(key) !== null ? key : null;
+    };
+    for (const node of root.querySelectorAll("[data-text]")) {
+      const key = textKey(node, "data-text");
+      if (key !== null) node.textContent = t(key);
+    }
+    for (const [marker, attribute] of [
+      ["data-placeholder", "placeholder"],
+      ["data-aria", "aria-label"],
+    ]) {
+      for (const node of root.querySelectorAll(marker)) {
+        const key = textKey(node, marker);
+        if (key !== null) node.setAttribute(attribute, t(key));
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- 渲染注册与提示条
+  /** 渲染函数由各页面的视图脚本注册：这里触发重绘，不关心怎么画。 @type {() => void} */
+  let renderFn = () => {};
+
+  /**
+   * 注册页面的渲染函数。
+   * @param {() => void} fn
+   */
+  function setRender(fn) {
+    renderFn = fn;
+  }
+
+  /** info 提示自动消失的延迟（毫秒）。 */
+  const NOTICE_MS = 4000;
+  /** info 提示的自动清除定时器；新的提示出现时清掉。 @type {ReturnType<typeof setTimeout> | null} */
+  let noticeTimer = null;
+
+  /**
+   * 显示提示条（传 null 表示关闭）。error 留到用户关闭或下一次操作；info 过几秒自动消失。
+   * @param {Notice | null} notice
+   */
+  function showNotice(notice) {
+    if (noticeTimer !== null) clearTimeout(noticeTimer);
+    noticeTimer = null;
+    state.notice = notice;
+    if (notice !== null && notice.level === "info") {
+      noticeTimer = setTimeout(() => {
+        noticeTimer = null;
+        // 期间换成了一条 error 提示时不能把它清掉。
+        if (state.notice?.level === "info") showNotice(null);
+      }, NOTICE_MS);
+    }
+    renderFn();
+  }
+
+  /** @type {SharedApi} */
+  const api = {
+    state,
+    TASK_STATUSES,
+    PRIORITIES,
+    CHOICES,
+    normalizeLocale,
+    $,
+    el,
+    t,
+    applyStaticTexts,
+    setRender,
+    render: () => renderFn(),
+    showNotice,
+  };
+  Reflect.set(window, "__taskBoard", api);
+})();
+
+</script>
+<script>
+// 看板内容的判形与派生查询：把 getBoard 返回里的任务、brief、主任务信息变成页面敢直接用的对象。
+//
+// getBoard 的返回来自扩展进程，但跨过了宿主桥，页面仍按不可信数据处理（设计文档 13.2）：逐字段判形，
+// 非法值回默认；只有丢了身份的任务（没有 id、主任务、标题，或状态、优先级不合法）才整条丢弃——与
+// core/normalize.mjs 读盘时的取舍一致。这里不能直接复用 core 的函数：页面脚本是内联进单个 HTML 的，没有模块系统。
+// 页面只投影 TaskView / ParentView / BriefView（Task 等类型的子集，见 shared.mjs），所以这里也只判形这些字段。
+// 前半部分是所有判形共用的基础读取，后面每个脚本都从这里取；后半部分是从看板内容派生的只读查询（分类显示名、
+// 分类下的任务数、主任务候选），两个页面都要用。全部是纯函数，不改入参。
+
+"use strict";
+
+/** @typedef {import("./shared.mjs").TaskView} TaskView */
+/** @typedef {import("./shared.mjs").ParentView} ParentView */
+/** @typedef {import("./shared.mjs").BriefView} BriefView */
+/** @typedef {import("./shared.mjs").BoardSnapshot} BoardSnapshot */
+/** @typedef {import("./shared.mjs").ParentOption} ParentOption */
+
+/**
+ * 本文件补挂到 window.__taskBoard 上的成员。
+ * @typedef {object} NormalizeApi
+ * @property {(value: unknown) => value is Record<string, unknown>} isRecord
+ * @property {(value: unknown) => string | null} readString
+ * @property {(value: unknown) => number | null} readNumber
+ * @property {(value: unknown) => boolean | null} readBoolean
+ * @property {<T>(value: unknown, choices: readonly T[]) => T | null} readChoice
+ * @property {(value: unknown) => string | null} readNonEmptyString
+ * @property {(raw: unknown) => BriefView | null} normalizeBrief
+ * @property {(raw: unknown) => TaskView | null} normalizeTask
+ * @property {(raw: unknown) => ParentView} normalizeParent
+ * @property {<T>(raw: unknown, normalizeValue: (value: unknown) => T | null) => Record<string, T>} normalizeMapped
+ * @property {(error: unknown) => string} describeError
+ * @property {(snapshot: BoardSnapshot) => Record<string, string>} typeLabelMap
+ * @property {(snapshot: BoardSnapshot) => Record<string, number>} countTasksByType
+ * @property {(snapshot: BoardSnapshot) => ParentOption[]} parentOptions
+ * @property {(snapshot: BoardSnapshot, sessionId: string) => string} parentTitle
+ */
+
+/** shared.mjs 与本文件一起提供的交接对象。 @typedef {import("./shared.mjs").SharedApi & NormalizeApi} NormalizedApi */
+
+(() => {
+  const base = /** @type {import("./shared.mjs").SharedApi} */ (
+    /** @type {unknown} */ (Reflect.get(window, "__taskBoard"))
+  );
+  const { TASK_STATUSES, PRIORITIES } = base;
+
+  /**
+   * 当对象当作字典用时不能出现的键：普通对象上 __proto__ / constructor / prototype 读到的不是自己的条目。
+   * 主任务 id 的真实形态是 sess_…，不会与它们撞名，从不可信数据重建字典时直接跳过。
+   */
+  const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+  // ---------------------------------------------------------------- 基础读取
+  /**
+   * 值是不是一个普通对象（可以按字段读取）；数组、null 都不算。
+   * @param {unknown} value
+   * @returns {value is Record<string, unknown>}
+   */
+  function isRecord(value) {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+  }
+
+  /** 读一个字符串字段：不是字符串时返回 null，由调用方决定回什么默认值。 @param {unknown} value @returns {string | null} */
+  function readString(value) {
+    return typeof value === "string" ? value : null;
+  }
+
+  /** 读一个数值字段：NaN、Infinity、非数字都返回 null。 @param {unknown} value @returns {number | null} */
+  function readNumber(value) {
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  }
+
+  /** 读一个布尔字段：不是布尔时返回 null。 @param {unknown} value @returns {boolean | null} */
+  function readBoolean(value) {
+    return typeof value === "boolean" ? value : null;
+  }
+
+  /**
+   * 值在给定的取值集合里就原样返回，否则 null。用于状态、优先级这类枚举字段。
+   * @template T
+   * @param {unknown} value
+   * @param {readonly T[]} choices
+   * @returns {T | null}
+   */
+  function readChoice(value, choices) {
+    return choices.find((choice) => choice === value) ?? null;
+  }
+
+  /** 读一个「非空字符串或 null」的字段：空串与非法值都当作没有。 @param {unknown} value @returns {string | null} */
+  function readNonEmptyString(value) {
+    const text = readString(value);
+    return text === null || text === "" ? null : text;
+  }
+
+  /**
+   * 错误的说明文字：工具抛出的中文说明、桥拒绝的原因都在 message 里。
+   * @param {unknown} error
+   * @returns {string}
+   */
+  function describeError(error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+
+  // ---------------------------------------------------------------- 判形
+  /**
+   * 读一个 brief：两段内容都是字符串才算；空串保留（面板可能先建后填）。
+   * @param {unknown} raw
+   * @returns {BriefView | null}
+   */
+  function normalizeBrief(raw) {
+    if (!isRecord(raw)) return null;
+    const premise = readString(raw.premise);
+    const conclusions = readString(raw.conclusions);
+    return premise === null || conclusions === null ? null : { premise, conclusions };
+  }
+
+  /**
+   * 读一条任务。缺 id、主任务、标题，或状态、优先级不合法时返回 null（整条丢弃）；其余字段的非法值回默认。
+   * @param {unknown} raw
+   * @returns {TaskView | null}
+   */
+  function normalizeTask(raw) {
+    if (!isRecord(raw)) return null;
+    const id = readNonEmptyString(raw.id);
+    const parentSessionId = readNonEmptyString(raw.parentSessionId);
+    const title = readString(raw.title)?.trim() ?? "";
+    const status = readChoice(raw.status, TASK_STATUSES);
+    const priority = readChoice(raw.priority, PRIORITIES);
+    if (
+      id === null ||
+      parentSessionId === null ||
+      title === "" ||
+      status === null ||
+      priority === null
+    )
+      return null;
+    // 页面只关心「有没有进行中的完善说明」：有扩写会话 id 才算有。
+    /** @type {TaskView["refine"]} */
+    let refine = null;
+    if (isRecord(raw.refine)) {
+      const sessionId = readNonEmptyString(raw.refine.sessionId);
+      if (sessionId !== null) {
+        refine = { sessionId, startedAt: readNumber(raw.refine.startedAt) ?? 0, sawRunning: false };
+      }
+    }
+    return {
+      id,
+      parentSessionId,
+      type: readString(raw.type) ?? "",
+      title,
+      details: readString(raw.details) ?? "",
+      acceptance: readString(raw.acceptance) ?? "",
+      priority,
+      status,
+      assigneeSessionId: readNonEmptyString(raw.assigneeSessionId),
+      resultSummary: readString(raw.resultSummary) ?? "",
+      docsNote: readString(raw.docsNote) ?? "",
+      docsReported: readBoolean(raw.docsReported) ?? false,
+      lastError: readString(raw.lastError) ?? "",
+      refine,
+      createdAt: readNumber(raw.createdAt) ?? 0,
+      updatedAt: readNumber(raw.updatedAt) ?? 0,
+    };
+  }
+
+  /**
+   * 读主任务信息；缺字段的回默认。
+   * @param {unknown} raw
+   * @returns {ParentView}
+   */
+  function normalizeParent(raw) {
+    const record = isRecord(raw) ? raw : {};
+    return {
+      title: readString(record.title) ?? "",
+      missing: readBoolean(record.missing) ?? false,
+      unreachable: readBoolean(record.unreachable) ?? false,
+    };
+  }
+
+  /**
+   * 重建一个「主任务 id → 内容」的字典：危险键跳过，normalizeValue 返回 null 的条目丢弃，其余逐个判形。
+   * @template T
+   * @param {unknown} raw
+   * @param {(value: unknown) => T | null} normalizeValue
+   * @returns {Record<string, T>}
+   */
+  function normalizeMapped(raw, normalizeValue) {
+    /** @type {[string, T][]} */
+    const entries = [];
+    if (isRecord(raw)) {
+      for (const [key, value] of Object.entries(raw)) {
+        if (key === "" || UNSAFE_KEYS.has(key)) continue;
+        const normalized = normalizeValue(value);
+        if (normalized !== null) entries.push([key, normalized]);
+      }
+    }
+    return Object.fromEntries(entries);
+  }
+
+  // ---------------------------------------------------------------- 派生查询
+  /**
+   * 分类 key → 显示名。以配置里的分类表为准（它同时是「分类是否存在」的依据），工具给的 typeLabels 只用来补缺。
+   * @param {BoardSnapshot} snapshot
+   * @returns {Record<string, string>}
+   */
+  function typeLabelMap(snapshot) {
+    /** @type {[string, string][]} */
+    const entries = Object.entries(snapshot.typeLabels);
+    for (const type of snapshot.config.taskTypes) entries.push([type.key, type.label]);
+    return Object.fromEntries(entries);
+  }
+
+  /**
+   * 每个分类下的任务数（含已完成等终态任务）：删除分类前的提示与拦截按它判断。
+   * @param {BoardSnapshot} snapshot
+   * @returns {Record<string, number>}
+   */
+  function countTasksByType(snapshot) {
+    /** @type {Record<string, number>} */
+    const counts = {};
+    // 先 hasOwn 再取：分类 key 来自任务数据，撞上 constructor 这类键时直接取会读到继承来的成员。
+    for (const task of snapshot.tasks) {
+      counts[task.type] = (Object.hasOwn(counts, task.type) ? counts[task.type] : 0) + 1;
+    }
+    return counts;
+  }
+
+  /**
+   * 主任务的标题；读不到时为空串。
+   * 先判形再取字段：主任务 id 来自任务数据，撞上 prototype 这类键时按字段取会读到继承来的东西。
+   * @param {BoardSnapshot} snapshot
+   * @param {string} sessionId
+   * @returns {string}
+   */
+  function parentTitle(snapshot, sessionId) {
+    // 先 hasOwn 再取：主任务 id 来自任务数据，按它取可能取到原型链上的成员（id 是 __proto__ 时会取到 Object.prototype）。
+    if (!Object.hasOwn(snapshot.parents, sessionId)) return "";
+    const info = snapshot.parents[sessionId];
+    return isRecord(info) ? (readString(info.title) ?? "") : "";
+  }
+
+  /**
+   * 主任务候选：已有的主任务按最近有动静的任务排在前面，当前焦点会话不在其中时排在最前。
+   * @param {BoardSnapshot} snapshot
+   * @returns {ParentOption[]}
+   */
+  function parentOptions(snapshot) {
+    /** 某个主任务名下最近一次任务变更的时刻；没有任务时为 0。 @param {string} sessionId */
+    const lastActiveAt = (sessionId) =>
+      snapshot.tasks.reduce(
+        (latest, task) =>
+          task.parentSessionId === sessionId ? Math.max(latest, task.updatedAt) : latest,
+        0,
+      );
+    const existing = Object.keys(snapshot.parents).sort(
+      (left, right) => lastActiveAt(right) - lastActiveAt(left) || left.localeCompare(right),
+    );
+    const focusId = snapshot.focusSession?.sessionId ?? null;
+    /** @type {ParentOption[]} */
+    const options = [];
+    const focus = snapshot.focusSession;
+    if (focus !== null && !existing.includes(focus.sessionId)) {
+      options.push({ sessionId: focus.sessionId, title: focus.title, focused: true });
+    }
+    for (const sessionId of existing) {
+      options.push({
+        sessionId,
+        title: parentTitle(snapshot, sessionId),
+        focused: sessionId === focusId,
+      });
+    }
+    return options;
+  }
+
+  /** @type {NormalizeApi} */
+  const extra = {
+    isRecord,
+    readString,
+    readNumber,
+    readBoolean,
+    readChoice,
+    readNonEmptyString,
+    normalizeBrief,
+    normalizeTask,
+    normalizeParent,
+    normalizeMapped,
+    describeError,
+    typeLabelMap,
+    countTasksByType,
+    parentOptions,
+    parentTitle,
+  };
+  Object.assign(base, extra);
+})();
+
+</script>
+<script>
+// 页面与宿主之间的部分：宿主桥、视图工具调用、动作包装、两个页面共用的渲染工具与启动顺序。
+//
+// 构建时内联在 shared.mjs、normalize.mjs 之后，把下面的成员补挂到同一个 window.__taskBoard 上。
+// 页面只做投影，事实在扩展进程（设计文档第 3 节）：读数据走 getBoard，改数据走各写工具，都经这里转成
+// 「成功给数据、失败给一句说明」的统一形态，页面脚本里不用到处 try / catch。
+// 类型声明同样写在最外层（原因见 shared.mjs 文件头）。
+
+"use strict";
+
+/** @typedef {import("./shared.mjs").ViewId} ViewId */
+/** @typedef {import("./normalize.mjs").NormalizedApi} NormalizedApi */
+
+/**
+ * 宿主注入沙箱页面的桥（packages/desktop/src/renderer/src/plugin-sandbox/aliasApi.ts 的 ZcodeAliasApi）
+ * 里，页面用到的成员。
+ * @typedef {object} HostBridge
+ * @property {() => Promise<void>} ready 完成握手
+ * @property {(listener: () => void) => () => void} subscribe 宿主状态变化（主题、语言等）时回调
+ * @property {"light" | "dark" | null} theme
+ * @property {string | null} locale
+ * @property {{styles?: {variables?: unknown}} | null} hostContext
+ * @property {(name: string, args: Record<string, unknown>) => Promise<ToolResult>} callTool
+ */
+
+/** 视图工具的结果，与 MCP 的 CallToolResult 同形。 @typedef {object} ToolResult
+ * @property {unknown} content
+ * @property {unknown} structuredContent
+ * @property {boolean} isError 工具在扩展进程里抛错时为 true，原因在 content 的第一项
+ */
+
+/**
+ * 本文件补挂到 window.__taskBoard 上的成员。
+ * @typedef {object} HostApi
+ * @property {(name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>} call
+ * @property {(name: string, args: Record<string, unknown>) => Promise<unknown>} callRaw
+ * @property {(data: Record<string, unknown>) => Record<string, unknown>} expectOk
+ * @property {(key: string, run: () => Promise<void>) => Promise<boolean>} runAction
+ * @property {(view: ViewId, load: () => Promise<unknown>) => Promise<void>} boot
+ */
+
+/** shared.mjs、normalize.mjs 与本文件一起提供的交接对象；后面的页面脚本按它读取挂载点。 @typedef {NormalizedApi & HostApi} BaseApi */
+
+(() => {
+  const base = /** @type {NormalizedApi} */ (
+    /** @type {unknown} */ (Reflect.get(window, "__taskBoard"))
+  );
+  const { state, isRecord, readString, normalizeLocale, describeError, showNotice, t, render } =
+    base;
+
+  /**
+   * 取宿主桥。沙箱给每个插件页面注入 window.zcode；经这里拿而不用 window.zcode.xxx，
+   * 是为了让类型检查不必假设它一定存在：桥缺失时返回 undefined，页面给出提示而不是抛 TypeError。
+   * @returns {HostBridge | undefined}
+   */
+  function bridge() {
+    const value = /** @type {unknown} */ (Reflect.get(window, "zcode"));
+    return isRecord(value) ? /** @type {HostBridge} */ (value) : undefined;
+  }
+
+  /** 工具结果 content 里第一段文字：工具在扩展进程里抛错时，原因（中文说明）放在这里。 @param {Record<string, unknown>} result @returns {string | null} */
+  function firstText(result) {
+    const first = Array.isArray(result.content) ? result.content[0] : undefined;
+    return isRecord(first) ? readString(first.text) : null;
+  }
+
+  /**
+   * 调一个视图工具，取回结构化数据（设计文档 13.5）。失败有两种形态，都抛出带说明的 Error：
+   * - 工具在扩展进程里抛错：宿主按 MCP 约定包成 isError 结果，不变成协议错误
+   *   （packages/desktop/src/extension-host/viewServer.ts 的 tools/call 处理）。原因原样抛出，工具负责写成中文；
+   * - 桥没连上、工具名不存在等：Promise 直接拒绝，包一层「操作没有完成」。
+   *
+   * callRaw 不把返回收窄成对象：形状不对（不是对象）时原样交回，由调用方判断。
+   * 读看板用 callRaw：getBoard 返回的不是对象时要报错，不能当成空看板默默显示。
+   * @param {string} name 工具名
+   * @param {Record<string, unknown>} args 入参
+   * @returns {Promise<unknown>} structuredContent 原样
+   */
+  async function callRaw(name, args) {
+    const host = bridge();
+    if (host === undefined) throw new Error(t("bridgeMissing"));
+    /** @type {unknown} */
+    let raw;
+    try {
+      raw = await host.callTool(name, args);
+    } catch (error) {
+      throw new Error(t("actionFailed", { detail: describeError(error) }));
+    }
+    const result = isRecord(raw) ? raw : {};
+    if (result.isError === true) {
+      throw new Error(firstText(result) ?? t("actionNotOk"));
+    }
+    return result.structuredContent;
+  }
+
+  /**
+   * 调一个视图工具并把返回收窄成对象：不是对象时给空对象（写工具的返回一定是对象）。
+   * @param {string} name 工具名
+   * @param {Record<string, unknown>} args 入参
+   * @returns {Promise<Record<string, unknown>>}
+   */
+  async function call(name, args) {
+    const raw = await callRaw(name, args);
+    return isRecord(raw) ? raw : {};
+  }
+
+  /**
+   * 核对工具是否报告成功。13.5 的写工具都返回 { ok, ... }：ok 不是 true 就当作失败，
+   * 原因取工具给的说明（error 或 message），没有就给一句通用提示。
+   * @param {Record<string, unknown>} data 工具返回的结构化数据
+   * @returns {Record<string, unknown>} 同一份 data，便于接着读其余字段
+   */
+  function expectOk(data) {
+    if (data.ok === true) return data;
+    const reason = readString(data.error) ?? readString(data.message);
+    throw new Error(reason === null ? t("actionNotOk") : t("actionFailed", { detail: reason }));
+  }
+
+  // ---------------------------------------------------------------- 动作
+  /**
+   * 执行一个动作：登记忙碌键（期间相关按钮禁用，同一个键的重复点击直接忽略），失败时把说明显示在提示条。
+   * 成功与否由返回值告诉调用方，调用方据此决定要不要清空输入。
+   * @param {string} key 忙碌键
+   * @param {() => Promise<void>} run 动作本身
+   * @returns {Promise<boolean>} 动作是否成功
+   */
+  async function runAction(key, run) {
+    if (state.pending.has(key)) return false;
+    state.pending.add(key);
+    render();
+    try {
+      await run();
+      state.pending.delete(key);
+      render();
+      return true;
+    } catch (error) {
+      state.pending.delete(key);
+      showNotice({ level: "error", text: describeError(error) });
+      return false;
+    }
+  }
+
+  // ---------------------------------------------------------------- 启动
+  /** 当前页面的视图 id：宿主语言变化后要按它重新取文案。 @type {ViewId} */
+  let activeView = "board";
+
+  /**
+   * 装入 getTexts 的返回：文案逐条判形后记下，并定下界面语言。
+   * 语言优先级：工具返回的 locale → 宿主桥的 locale → 中文。
+   * @param {Record<string, unknown>} data getTexts 的结构化数据
+   */
+  function applyTexts(data) {
+    /** @type {[string, string][]} */
+    const entries = [];
+    if (isRecord(data.texts)) {
+      for (const [key, value] of Object.entries(data.texts)) {
+        if (typeof value === "string") entries.push([key, value]);
+      }
+    }
+    // 用 fromEntries 重建：键来自工具返回，直接赋值时形如 __proto__ 的键会改掉对象的原型。
+    state.texts = Object.fromEntries(entries);
+    const locale = readString(data.locale) ?? readString(bridge()?.locale) ?? "zh";
+    state.locale = normalizeLocale(locale);
+    document.documentElement.lang = state.locale === "zh" ? "zh-CN" : "en";
+  }
+
+  /**
+   * 取当前页面的文案；取不到时清空已装入的文案（界面退回兜底），不影响功能。
+   * @returns {Promise<void>}
+   */
+  async function loadTexts() {
+    try {
+      applyTexts(await call("getTexts", { view: activeView }));
+    } catch {
+      applyTexts({});
+    }
+  }
+
+  /**
+   * 跟随宿主：把主题变量写到根元素、切换明暗；语言变了就重新取文案。
+   * 宿主在主题、语言变化时回调，握手完成后也会回调一次。
+   */
+  function onHostChange() {
+    const host = bridge();
+    const variables = host?.hostContext?.styles?.variables;
+    if (isRecord(variables)) {
+      for (const [name, value] of Object.entries(variables)) {
+        if (typeof value === "string") document.documentElement.style.setProperty(name, value);
+      }
+    }
+    document.documentElement.dataset.theme = host?.theme === "dark" ? "dark" : "light";
+    const locale = readString(host?.locale);
+    if (locale !== null && normalizeLocale(locale) !== state.locale) {
+      void loadTexts().then(() => render());
+    }
+  }
+
+  /**
+   * 页面入口：等宿主握手 → 取文案 → 交给页面自己的首次加载；之后跟随宿主的主题与语言变化。
+   * 任何一步失败都只在提示条里说明原因，页面保持可读。
+   * @param {ViewId} view 当前页面的视图 id，决定取哪一组文案
+   * @param {() => Promise<unknown>} load 页面自己的首次加载（读看板数据）；它的返回值不用，所以不限定
+   * @returns {Promise<void>}
+   */
+  async function boot(view, load) {
+    activeView = view;
+    render();
+    const host = bridge();
+    if (host === undefined) {
+      state.notice = { level: "error", text: t("bridgeMissing") };
+      render();
+      return;
+    }
+    try {
+      await host.ready();
+      host.subscribe(onHostChange);
+      onHostChange();
+      await loadTexts();
+      await load();
+    } catch (error) {
+      state.notice = { level: "error", text: t("bridgeFailed", { detail: describeError(error) }) };
+      render();
+    }
+  }
+
+  /** @type {HostApi} */
+  const extra = { call, callRaw, expectOk, runAction, boot };
+  Object.assign(base, extra);
+})();
+
+</script>
+<script>
+// 页面共用的渲染工具：按签名更新一块内容、填下拉框、造操作按钮、画顶部的提示条。
+//
+// 为什么单独成文件：这些工具两个页面都要用（看板页与设置页），但它们不属于「与宿主打交道」那一层
+// （host.mjs 管工具调用与动作），也不属于判形（normalize.mjs）。放在两者之间，页面脚本按需取用。
+// 关键约定：渲染只改 DOM，不改状态；「内容变了才重画」由签名判断，所以每 5 秒一次的轮询不会打断正在进行的输入。
+
+"use strict";
+
+/** @typedef {import("./host.mjs").BaseApi} HostBase */
+/** @typedef {import("./shared.mjs").ParentOption} ParentOption */
+
+/**
+ * 本文件补挂到 window.__taskBoard 上的成员。
+ * @typedef {object} RenderApi
+ * @property {(container: HTMLElement, signature: string, build: () => void) => void} sync
+ * @property {(target: HTMLSelectElement, options: [string, string][], selected: string, fallback: string) => void} fillSelect
+ * @property {(action: string, label: string, disabled: boolean) => HTMLButtonElement} actionButton
+ * @property {() => void} drawNotice
+ * @property {(id: string) => HTMLSelectElement} select 取模板里的下拉框
+ * @property {(id: string) => HTMLInputElement} input 取模板里的输入框
+ * @property {(id: string) => HTMLTextAreaElement} area 取模板里的多行输入框
+ * @property {(id: string) => HTMLButtonElement} button 取模板里的按钮
+ * @property {(parents: readonly ParentOption[]) => [string, string][]} parentItems 主任务下拉的选项
+ */
+
+/** 本文件与前面几个文件一起提供的交接对象。 @typedef {HostBase & RenderApi} RenderBase */
+
+(() => {
+  const base = /** @type {HostBase} */ (
+    /** @type {unknown} */ (Reflect.get(window, "__taskBoard"))
+  );
+  const { state, $, el, t } = base;
+
+  // ---------------------------------------------------------------- 模板元素
+  // 两个页面都要按 id 取模板元素；各写一份包装会漂移（例如一个页面改了类型另一个没改），所以放在这里共用。
+
+  /**
+   * 取模板里的下拉框。
+   * @param {string} id
+   * @returns {HTMLSelectElement}
+   */
+  const select = (id) => /** @type {HTMLSelectElement} */ ($(id));
+
+  /**
+   * 取模板里的输入框（文本框与复选框都是 input）。
+   * @param {string} id
+   * @returns {HTMLInputElement}
+   */
+  const input = (id) => /** @type {HTMLInputElement} */ ($(id));
+
+  /**
+   * 取模板里的多行输入框。
+   * @param {string} id
+   * @returns {HTMLTextAreaElement}
+   */
+  const area = (id) => /** @type {HTMLTextAreaElement} */ ($(id));
+
+  /**
+   * 取模板里的按钮。
+   * @param {string} id
+   * @returns {HTMLButtonElement}
+   */
+  const button = (id) => /** @type {HTMLButtonElement} */ ($(id));
+
+  /**
+   * 主任务下拉的选项：标题为空时用占位文案，当前焦点会话加上后缀。
+   * 看板页的添加表单与设置页的 brief 下拉用的是同一份选项，文字的拼法只在这里一处。
+   * @param {readonly ParentOption[]} parents 主任务候选
+   * @returns {[string, string][]}
+   */
+  function parentItems(parents) {
+    return parents.map(({ sessionId, title, focused }) => /** @type {[string, string]} */ ([
+      sessionId,
+      (title === "" ? t("untitledParent") : title) + (focused ? ` · ${t("focusSession")}` : ""),
+    ]));
+  }
+
+  // ---------------------------------------------------------------- 渲染工具（两个页面共用）
+  /**
+   * 按「签名」更新一块内容：签名没变就什么都不做（保留节点，焦点与输入不丢），变了才调 build 重画。
+   * 每次渲染都从状态重画，但「重画」不等于「重建」——否则每 5 秒一次的轮询会打断正在进行的输入。
+   * @param {HTMLElement} container
+   * @param {string} signature
+   * @param {() => void} build 把新内容画进 container
+   */
+  function sync(container, signature, build) {
+    if (container.dataset.signature === signature) return;
+    container.dataset.signature = signature;
+    build();
+  }
+
+  /**
+   * 填一个下拉框。选项变了才重建——重建会收起用户正打开的下拉。
+   * 选项没变时，用户自己选的值只要仍然合法就留着，不按草稿回填：回填会冲掉用户刚选、还没派生的选择
+   * （例如用户先选了分类、还没改优先级时，一次重绘就把优先级按草稿改回去了）。
+   * @param {HTMLSelectElement} target
+   * @param {[string, string][]} options 值与文字
+   * @param {string} selected 想选中的值（草稿里的值）
+   * @param {string} fallback 草稿里的值不合法时用这个
+   */
+  function fillSelect(target, options, selected, fallback) {
+    const signature = JSON.stringify([options, state.locale]);
+    if (target.dataset.signature !== signature) {
+      target.dataset.signature = signature;
+      target.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
+      target.value = options.some(([value]) => value === selected) ? selected : fallback;
+      return;
+    }
+    if (!options.some(([value]) => value === target.value)) {
+      target.value = options.some(([value]) => value === selected) ? selected : fallback;
+    }
+  }
+
+  /**
+   * 造一个列表里的操作按钮：动作名写在 data-action 上，点击由外层列表统一分发。
+   * @param {string} action
+   * @param {string} label
+   * @param {boolean} disabled
+   * @returns {HTMLButtonElement}
+   */
+  function actionButton(action, label, disabled) {
+    const node = /** @type {HTMLButtonElement} */ (el("button", "btn btn-ghost", label));
+    node.type = "button";
+    node.dataset.action = action;
+    node.disabled = disabled;
+    return node;
+  }
+
+  /**
+   * 画顶部的提示条（两个页面的模板里都有 notice、notice-text、notice-action 三个元素）。
+   * 操作结果优先；没有操作结果时，读看板失败的原因也要在这里说清楚，并给一个「重试」入口。
+   * 按钮按下之后做什么由各页面决定：这里只把动作名留在按钮的 data-action 上。
+   * @returns {void}
+   */
+  function drawNotice() {
+    /** @type {{level: "error" | "info", text: string, action: "close" | "retry"} | null} */
+    const failure =
+      state.loadError === null
+        ? null
+        : { level: "error", text: t("loadFailed", { detail: state.loadError }), action: "retry" };
+    /** @type {{level: "error" | "info", text: string, action: "close" | "retry"} | null} */
+    const notice =
+      state.notice === null
+        ? failure
+        : { level: state.notice.level, text: state.notice.text, action: "close" };
+    const line = $("notice");
+    line.hidden = notice === null;
+    line.classList.toggle("banner-danger", notice?.level === "error");
+    line.classList.toggle("banner-info", notice?.level === "info");
+    $("notice-text").textContent = notice?.text ?? "";
+    const action = /** @type {HTMLButtonElement} */ ($("notice-action"));
+    action.textContent = notice === null ? "" : t(notice.action);
+    action.hidden = notice === null;
+    action.dataset.action = notice?.action ?? "";
+  }
+
+  /** @type {RenderApi} */
+  const extra = {
+    sync,
+    fillSelect,
+    actionButton,
+    drawNotice,
+    select,
+    input,
+    area,
+    button,
+    parentItems,
+  };
+  Object.assign(base, extra);
+})();
+
+</script>
+<script>
+// getBoard 顶层字段的判形与装配。
+//
+// 任务、brief、主任务信息的判形在 normalize.mjs；这里管其余部分——配置、取值范围、调度器状态、焦点会话、
+// 分类显示名——并把它们装配成 BoardSnapshot。从快照算出「该显示什么、能做什么」的纯函数（筛选、分段计数、
+// 分组排序、可用操作）在 projection.mjs：只算一次、不碰 DOM，看板页的三个脚本都从那里取，渲染里就不散落业务规则。
+// StatusFilter 的定义留在本文件：board-core.mjs 从这里 import 它——页面脚本没有模块系统，类型按文件分工。
+
+"use strict";
+
+/** @typedef {import("./shared.mjs").TaskView} TaskView */
+/** @typedef {import("./shared.mjs").BoardConfig} BoardConfig */
+/** @typedef {import("./shared.mjs").ConfigLimits} ConfigLimits */
+/** @typedef {import("./shared.mjs").SchedulerView} SchedulerView */
+/** @typedef {import("./shared.mjs").FocusSession} FocusSession */
+/** @typedef {import("./shared.mjs").LimitView} LimitView */
+/** @typedef {import("./shared.mjs").BoardSnapshot} BoardSnapshot */
+/** @typedef {import("../../../core/config.mjs").TaskType} TaskType */
+
+/** 筛选栏的状态分段（「进行中」含认领中的瞬态）与「全部」。 @typedef {"todo" | "running" | "blocked" | "done" | "failed" | "canceled" | "all"} StatusFilter */
+
+/**
+ * 本文件补挂到 window.__taskBoard 上的成员。
+ * @typedef {object} SnapshotApi
+ * @property {(raw: unknown) => BoardSnapshot | null} normalizeSnapshot
+ */
+
+/** 判形阶段结束时的交接对象；投影成员由 projection.mjs 补上。 @typedef {import("./render.mjs").RenderBase & SnapshotApi} SnapshotNormalizeBase */
+
+/** 判形与投影合起来提供的交接对象，后续脚本按它读取挂载点。 @typedef {SnapshotNormalizeBase & import("./projection.mjs").ProjectionApi} SnapshotBase */
+
+(() => {
+  const base = /** @type {import("./render.mjs").RenderBase} */ (
+    /** @type {unknown} */ (Reflect.get(window, "__taskBoard"))
+  );
+  const {
+    isRecord,
+    readString,
+    readNumber,
+    readBoolean,
+    readChoice,
+    CHOICES,
+    normalizeBrief,
+    normalizeTask,
+    normalizeParent,
+    normalizeMapped,
+  } = base;
+
+  /** CONFIG_LIMITS 的键；limits 里只认这五个。 */
+  const LIMIT_KEYS = /** @type {(keyof ConfigLimits)[]} */ ([
+    "scanIntervalMinutes",
+    "maxConcurrent",
+    "blockedAfterMinutes",
+    "resultClipChars",
+    "taskTypeCount",
+  ]);
+  /**
+   * 配置字段的回退值，与 core/config.mjs 的默认值相同。只在 getBoard 返回的 config 缺字段、且 limits 里也没有
+   * 默认值时用到（正常情况下扩展进程总返回完整的 config 与 limits）——放在页面里是为了数据不完整时页面也不崩。
+   * @type {Omit<BoardConfig, "taskTypes">}
+   */
+  const FALLBACK_CONFIG = {
+    scanIntervalMinutes: 2,
+    maxConcurrent: 3,
+    blockedAfterMinutes: 10,
+    resultClipChars: 120,
+    claimReceipt: true,
+    reportDetail: "brief",
+    reportMode: "all",
+  };
+
+  // ---------------------------------------------------------------- 判形
+  /** 读一个数值配置项的范围。三个数各自判形，缺失为 null。 @param {unknown} raw @returns {LimitView} */
+  function normalizeLimit(raw) {
+    const record = isRecord(raw) ? raw : {};
+    return {
+      min: readNumber(record.min),
+      max: readNumber(record.max),
+      default: readNumber(record.default),
+    };
+  }
+
+  /**
+   * 读全部范围（getBoard 返回的 limits，形状同 core/config.mjs 的 CONFIG_LIMITS，设计文档 13.5）。只认已知的五个键。
+   * @param {unknown} raw
+   * @returns {BoardSnapshot["limits"]}
+   */
+  function normalizeLimits(raw) {
+    /** @type {BoardSnapshot["limits"]} */
+    const limits = {};
+    if (isRecord(raw)) {
+      for (const [key, value] of Object.entries(raw)) {
+        const known = readChoice(key, LIMIT_KEYS);
+        if (known !== null) limits[known] = normalizeLimit(value);
+      }
+    }
+    return limits;
+  }
+
+  /**
+   * 读分类表：key 与 label 去掉首尾空白后都非空才算，重复的 key 只留第一个。
+   * @param {unknown} raw
+   * @returns {TaskType[]}
+   */
+  function normalizeTaskTypes(raw) {
+    /** @type {TaskType[]} */
+    const types = [];
+    for (const item of Array.isArray(raw) ? /** @type {unknown[]} */ (raw) : []) {
+      if (!isRecord(item)) continue;
+      const key = readString(item.key)?.trim() ?? "";
+      const label = readString(item.label)?.trim() ?? "";
+      if (key !== "" && label !== "" && !types.some((type) => type.key === key))
+        types.push({ key, label });
+    }
+    return types;
+  }
+
+  /**
+   * 读配置。数值字段非法时回默认值：先取 limits 里的默认值，再退到页面内置的回退值。
+   * @param {unknown} raw
+   * @param {BoardSnapshot["limits"]} limits 已判形的范围
+   * @returns {BoardConfig}
+   */
+  function normalizeConfig(raw, limits) {
+    const record = isRecord(raw) ? raw : {};
+    /** @param {"scanIntervalMinutes" | "maxConcurrent" | "blockedAfterMinutes" | "resultClipChars"} key */
+    const numeric = (key) =>
+      readNumber(record[key]) ?? limits[key]?.default ?? FALLBACK_CONFIG[key];
+    return {
+      scanIntervalMinutes: numeric("scanIntervalMinutes"),
+      maxConcurrent: numeric("maxConcurrent"),
+      blockedAfterMinutes: numeric("blockedAfterMinutes"),
+      resultClipChars: numeric("resultClipChars"),
+      claimReceipt: readBoolean(record.claimReceipt) ?? FALLBACK_CONFIG.claimReceipt,
+      reportDetail:
+        readChoice(record.reportDetail, CHOICES.reportDetail) ?? FALLBACK_CONFIG.reportDetail,
+      reportMode: readChoice(record.reportMode, CHOICES.reportMode) ?? FALLBACK_CONFIG.reportMode,
+      taskTypes: normalizeTaskTypes(record.taskTypes),
+    };
+  }
+
+  /** 读调度器状态；缺字段的回默认。 @param {unknown} raw @returns {SchedulerView} */
+  function normalizeScheduler(raw) {
+    const record = isRecord(raw) ? raw : {};
+    return {
+      lastScanAt: readNumber(record.lastScanAt),
+      nextScanAt: readNumber(record.nextScanAt),
+      running: readBoolean(record.running) ?? false,
+      lastError: readString(record.lastError) ?? "",
+      scanCount: readNumber(record.scanCount) ?? 0,
+    };
+  }
+
+  /** 读当前焦点会话：sessionId 非空才算有，否则当作没有。 @param {unknown} raw @returns {FocusSession | null} */
+  function normalizeFocusSession(raw) {
+    if (!isRecord(raw)) return null;
+    const sessionId = readString(raw.sessionId)?.trim() ?? "";
+    return sessionId === "" ? null : { sessionId, title: readString(raw.title) ?? "" };
+  }
+
+  /**
+   * 读整份 getBoard 的返回。顶层不是对象时返回 null，页面按「读取失败」处理。
+   * @param {unknown} raw
+   * @returns {BoardSnapshot | null}
+   */
+  function normalizeSnapshot(raw) {
+    if (!isRecord(raw)) return null;
+    const limits = normalizeLimits(raw.limits);
+    /** @type {BoardSnapshot["tasks"]} */
+    const tasks = [];
+    for (const item of Array.isArray(raw.tasks) ? /** @type {unknown[]} */ (raw.tasks) : []) {
+      const task = normalizeTask(item);
+      if (task !== null) tasks.push(task);
+    }
+    return {
+      locale: readString(raw.locale) ?? "",
+      config: normalizeConfig(raw.config, limits),
+      tasks,
+      briefs: normalizeMapped(raw.briefs, normalizeBrief),
+      parents: normalizeMapped(raw.parents, normalizeParent),
+      scheduler: normalizeScheduler(raw.scheduler),
+      focusSession: normalizeFocusSession(raw.focusSession),
+      typeLabels: normalizeMapped(raw.typeLabels, (value) => readString(value) ?? ""),
+      limits,
+    };
+  }
+
+  /** @type {SnapshotApi} */
+  const extra = { normalizeSnapshot };
+  Object.assign(base, extra);
+})();
+
+</script>
+<script>
+// 看板快照的投影：从 BoardSnapshot 算出「该显示什么、能做什么」的纯函数——筛选、分段计数、分组排序、可用操作。
+//
+// 判形（getBoard 的返回 → BoardSnapshot）在 snapshot.mjs，本文件只用判好的快照：只算一次、不碰 DOM，
+// 看板页的三个脚本与设置页都从这里取，渲染里就不散落业务规则。全部纯函数、不改入参。
+
+"use strict";
+
+/** @typedef {import("./shared.mjs").TaskView} TaskView */
+/** @typedef {import("./shared.mjs").TaskStatus} TaskStatus */
+/** @typedef {import("./shared.mjs").BoardSnapshot} BoardSnapshot */
+/** @typedef {import("./snapshot.mjs").StatusFilter} StatusFilter */
+
+/** 一组任务：同一个主任务名下的任务，已排好序。 @typedef {{parentSessionId: string, tasks: TaskView[]}} TaskGroup */
+
+/**
+ * 一条任务在面板上可用的操作。refine 是三态：可发起 / 正在完善说明（refine 有值）/ 不显示。
+ * @typedef {{refine: "available" | "running" | "none", edit: boolean, cancel: boolean,
+ *   reopen: boolean, resend: boolean, claim: boolean}} TaskActions
+ */
+
+/**
+ * 本文件补挂到 window.__taskBoard 上的成员。
+ * @typedef {object} ProjectionApi
+ * @property {{key: StatusFilter, text: string, statuses: readonly TaskStatus[]}[]} SEGMENTS
+ * @property {(snapshot: BoardSnapshot, status: StatusFilter, typeFilter: string) => TaskView[]} filterTasks
+ * @property {(snapshot: BoardSnapshot, typeFilter: string) => Map<StatusFilter, number>} segmentCounts
+ * @property {(tasks: TaskView[]) => TaskGroup[]} groupTasks
+ * @property {(task: TaskView) => TaskActions} actionsFor
+ */
+
+/** snapshot.mjs 判形之后、本文件投影之前的交接对象。 @typedef {import("./snapshot.mjs").SnapshotNormalizeBase} ProjectionInput */
+
+(() => {
+  const base = /** @type {ProjectionInput} */ (
+    /** @type {unknown} */ (Reflect.get(window, "__taskBoard"))
+  );
+  const { TASK_STATUSES, PRIORITIES } = base;
+
+  /**
+   * 状态分段：筛选栏上七段的顺序、文案键与每段包含的任务状态。「进行中」包含认领中——它只是创建子会话
+   * 瞬间的中间态，在用户看来就是进行中。
+   * @type {ProjectionApi["SEGMENTS"]}
+   */
+  const SEGMENTS = [
+    { key: "todo", text: "statusTodo", statuses: ["todo"] },
+    { key: "running", text: "statusRunning", statuses: ["claiming", "running"] },
+    { key: "blocked", text: "statusBlocked", statuses: ["blocked"] },
+    { key: "done", text: "statusDone", statuses: ["done"] },
+    { key: "failed", text: "statusFailed", statuses: ["failed"] },
+    { key: "canceled", text: "statusCanceled", statuses: ["canceled"] },
+    { key: "all", text: "filterAll", statuses: TASK_STATUSES },
+  ];
+
+  // ---------------------------------------------------------------- 投影
+  /** 某个分段包含的任务状态；不是已知分段时按「全部」。 @param {StatusFilter} status @returns {readonly TaskStatus[]} */
+  const statusesOf = (status) =>
+    SEGMENTS.find((segment) => segment.key === status)?.statuses ?? TASK_STATUSES;
+
+  /**
+   * 按筛选条件挑出要显示的任务。分类筛选为空串表示全部分类。
+   * @param {BoardSnapshot} snapshot
+   * @param {StatusFilter} status
+   * @param {string} typeFilter
+   * @returns {TaskView[]}
+   */
+  function filterTasks(snapshot, status, typeFilter) {
+    const statuses = statusesOf(status);
+    return snapshot.tasks.filter(
+      (task) => statuses.includes(task.status) && (typeFilter === "" || task.type === typeFilter),
+    );
+  }
+
+  /**
+   * 七个状态分段各自的计数。计数跟随分类筛选：用户想知道的是「当前分类下每种状态有几个」。
+   * @param {BoardSnapshot} snapshot
+   * @param {string} typeFilter
+   * @returns {Map<StatusFilter, number>}
+   */
+  function segmentCounts(snapshot, typeFilter) {
+    /** @type {Map<StatusFilter, number>} */
+    const counts = new Map(SEGMENTS.map((segment) => [segment.key, 0]));
+    for (const task of snapshot.tasks) {
+      if (typeFilter !== "" && task.type !== typeFilter) continue;
+      for (const segment of SEGMENTS) {
+        if (segment.statuses.includes(task.status))
+          counts.set(segment.key, (counts.get(segment.key) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }
+
+  /**
+   * 按主任务分组并排序。主任务之间按最近有动静的任务在前；组内与认领顺序一致——优先级高的在前、同级按创建
+   * 时间——用户看到的待认领顺序就是它们将被认领的顺序。
+   * @param {TaskView[]} tasks
+   * @returns {TaskGroup[]}
+   */
+  function groupTasks(tasks) {
+    /** @type {Map<string, TaskGroup>} */
+    const groups = new Map();
+    const sorted = [...tasks].sort(
+      (left, right) =>
+        PRIORITIES.indexOf(left.priority) - PRIORITIES.indexOf(right.priority) ||
+        left.createdAt - right.createdAt,
+    );
+    for (const task of sorted) {
+      const group = groups.get(task.parentSessionId) ?? {
+        parentSessionId: task.parentSessionId,
+        tasks: [],
+      };
+      group.tasks.push(task);
+      groups.set(task.parentSessionId, group);
+    }
+    /** 组内最近一次任务变更的时刻；没有任务时为 0。 @param {TaskGroup} group */
+    const lastActive = (group) =>
+      group.tasks.reduce((latest, task) => Math.max(latest, task.updatedAt), 0);
+    return [...groups.values()].sort((left, right) => lastActive(right) - lastActive(left));
+  }
+
+  /**
+   * 一条任务在面板上可用的操作。完善说明、取消、认领只对待认领，正在完善说明的任务不能再发起、也不参与
+   * 认领（设计文档 5.2）；重新打开只对终态；重发汇报只对已完成、已失败；认领中、进行中的任务只允许改优先级
+   * （13.3 的 update 规则），而面板不改优先级，所以不给编辑。
+   * @param {TaskView} task
+   * @returns {TaskActions}
+   */
+  function actionsFor(task) {
+    const todo = task.status === "todo";
+    const finished = task.status === "done" || task.status === "failed";
+    return {
+      refine: !todo ? "none" : task.refine === null ? "available" : "running",
+      edit: task.status !== "claiming" && task.status !== "running",
+      cancel: todo,
+      reopen: finished || task.status === "canceled",
+      resend: finished,
+      claim: todo && task.refine === null,
+    };
+  }
+
+  /** @type {ProjectionApi} */
+  const extra = { SEGMENTS, filterTasks, segmentCounts, groupTasks, actionsFor };
+  Object.assign(base, extra);
+})();
+
+</script>
+<script>
+// 看板页的核心：页面状态、getBoard 轮询与全部动作。其余三段（board-chrome 框架、board-cards 卡片、
+// board-view 分组渲染）只做渲染与事件分发，动作都经这里发出。
+//
+// 事实在扩展进程（设计文档第 3 节）：页面每 5 秒读一次 getBoard（13.5），不用订阅；页面不可见时暂停——没有人看
+// 就不必读。页面自己的状态（筛选、展开的任务、正在输入或编辑的草稿）与快照分开存放：快照每次整份替换，
+// 这些状态不被轮询碰——用户正在输入或编辑的内容不能被刷新冲掉。
+// 动作都经 runAction：忙碌键用任务 id，一条任务同一时刻只跑一个动作，重复点击直接忽略。
+
+"use strict";
+
+/** @typedef {import("./common/shared.mjs").TaskView} TaskView */
+/** @typedef {import("./common/shared.mjs").BoardSnapshot} BoardSnapshot */
+/** @typedef {import("./common/snapshot.mjs").StatusFilter} StatusFilter */
+/** @typedef {import("./common/snapshot.mjs").SnapshotBase} SnapshotBase */
+
+/**
+ * 看板页自己的状态。快照在 state.snapshot 里，这里只有页面的交互状态。
+ * @typedef {object} BoardState
+ * @property {"connecting" | "ready" | "failed"} phase failed 只在一次都没读到时出现；之后读失败仍显示上一份快照
+ * @property {StatusFilter} statusFilter
+ * @property {string} typeFilter 分类的 key；空串表示全部分类
+ * @property {Set<string>} expanded 展开着的任务 id
+ * @property {{taskId: string, details: string, acceptance: string} | null} editing 正在编辑说明的任务与草稿
+ * @property {{type: string, priority: string, parentSessionId: string}} draft 添加任务表单里的三个选择；标题在输入框里
+ */
+
+/** 添加任务的入参（13.5 的 addTask）。 @typedef {{parentSessionId: string, type: string, title: string, priority: string}} NewTaskInput */
+
+/**
+ * 本文件补挂到 window.__taskBoard 上的成员。写动作成功返回 true，失败时提示条已由 runAction 给出。
+ * @typedef {object} BoardCoreApi
+ * @property {BoardState} board
+ * @property {(snapshot: BoardSnapshot) => TaskView[]} visibleTasks 按当前筛选挑出的任务
+ * @property {() => Promise<void>} refresh
+ * @property {() => Promise<void>} start 交给启动流程的首次加载：读看板并开始轮询
+ * @property {(input: NewTaskInput) => Promise<boolean>} addTask
+ * @property {() => Promise<boolean>} scanNow
+ * @property {() => Promise<boolean>} requestGrant 请宿主弹出授权对话框
+ * @property {(sessionId: string) => Promise<boolean>} openSession
+ * @property {(task: TaskView) => Promise<boolean>} refineTask
+ * @property {(task: TaskView) => Promise<boolean>} cancelTask
+ * @property {(task: TaskView) => Promise<boolean>} reopenTask
+ * @property {(task: TaskView) => Promise<boolean>} claimTask
+ * @property {(task: TaskView) => Promise<boolean>} resendReport
+ * @property {(task: TaskView) => Promise<boolean>} saveEdit
+ * @property {(parentSessionId: string) => Promise<boolean>} retryParent
+ */
+
+/** 前面几个文件与本文件一起提供的交接对象。 @typedef {SnapshotBase & BoardCoreApi} BoardBase */
+
+(() => {
+  const base = /** @type {SnapshotBase} */ (
+    /** @type {unknown} */ (Reflect.get(window, "__taskBoard"))
+  );
+  const {
+    state,
+    isRecord,
+    readString,
+    describeError,
+    showNotice,
+    call,
+    expectOk,
+    runAction,
+    render,
+    t,
+  } = base;
+
+  /** 轮询间隔（毫秒，设计文档 13.5）。 */
+  const POLL_MS = 5000;
+
+  /** @type {BoardState} */
+  const board = {
+    phase: "connecting",
+    statusFilter: "todo",
+    typeFilter: "",
+    expanded: new Set(),
+    editing: null,
+    draft: { type: "", priority: "medium", parentSessionId: "" },
+  };
+
+  /**
+   * 按当前筛选挑出要显示的任务。
+   * @param {BoardSnapshot} snapshot
+   * @returns {TaskView[]}
+   */
+  function visibleTasks(snapshot) {
+    return base.filterTasks(snapshot, board.statusFilter, board.typeFilter);
+  }
+
+  // ---------------------------------------------------------------- 读看板
+  /** 是否有一次读取在途；在途期间又来的读取请求记在 again 上，读完后补一次，保证动作之后一定读到最新状态。 */
+  let inFlight = false;
+  let again = false;
+
+  /**
+   * 读一次 getBoard。读失败时保留上一份快照继续显示，只在状态里记下原因（由提示条显示）。
+   * @returns {Promise<void>}
+   */
+  async function loadOnce() {
+    try {
+      // 用 callRaw：getBoard 返回的不是对象时要报错，不能当成空看板默默显示。
+      const snapshot = base.normalizeSnapshot(await base.callRaw("getBoard", {}));
+      if (snapshot === null) throw new Error(t("badShape"));
+      state.snapshot = snapshot;
+      state.loadError = null;
+      board.phase = "ready";
+    } catch (error) {
+      if (board.phase !== "ready") board.phase = "failed";
+      state.loadError = describeError(error);
+    }
+    render();
+  }
+
+  /**
+   * 读看板。已有一次读取在途时不并发，只记下「读完后还要再读一次」。
+   * @returns {Promise<void>}
+   */
+  async function refresh() {
+    if (inFlight) {
+      again = true;
+      return;
+    }
+    inFlight = true;
+    try {
+      do {
+        again = false;
+        await loadOnce();
+      } while (again);
+    } finally {
+      inFlight = false;
+    }
+  }
+
+  /** 轮询定时器；页面不可见时清掉，恢复可见时重排。 @type {ReturnType<typeof setTimeout> | null} */
+  let timer = null;
+
+  /**
+   * 排定下一次轮询。页面不可见时暂停：没有人看，不必每 5 秒读一次。
+   * @returns {void}
+   */
+  function schedulePoll() {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    if (document.visibilityState === "hidden") return;
+    timer = setTimeout(() => {
+      timer = null;
+      void refresh().then(schedulePoll);
+    }, POLL_MS);
+  }
+
+  /**
+   * 交给启动流程的首次加载：读一次看板并开始轮询，之后跟随页面可见性。
+   * 首次读取不等页面可见——侧栏标签在后台时打开，也要先把内容备好。
+   * @returns {Promise<void>}
+   */
+  async function start() {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") void refresh().then(schedulePoll);
+      else if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    });
+    await refresh();
+    schedulePoll();
+  }
+
+  // ---------------------------------------------------------------- 动作
+  /**
+   * 对一条任务执行一个写工具，成功后重读看板。忙碌键是任务 id：这条任务的其他按钮在途期间都禁用。
+   * @param {TaskView} task
+   * @param {string} tool 工具名
+   * @param {Record<string, unknown>} args 入参
+   * @param {() => void} [onDone] 成功后的收尾（退出编辑态、给出提示）
+   * @returns {Promise<boolean>}
+   */
+  function act(task, tool, args, onDone) {
+    return runAction(task.id, async () => {
+      expectOk(await call(tool, args));
+      onDone?.();
+      await refresh();
+    });
+  }
+
+  /**
+   * 添加任务。成功后提示新任务的编号并重读看板。
+   * @param {NewTaskInput} input
+   * @returns {Promise<boolean>}
+   */
+  function addTask(input) {
+    return runAction("add", async () => {
+      const data = expectOk(await call("addTask", { ...input }));
+      const id = readString(isRecord(data.task) ? data.task.id : null) ?? "";
+      showNotice({ level: "info", text: t("taskAdded", { id }) });
+      await refresh();
+    });
+  }
+
+  /**
+   * 让扩展立即扫描一轮（合入、对账、认领、汇报），然后重读看板。
+   * @returns {Promise<boolean>}
+   */
+  function scanNow() {
+    return runAction("scan", async () => {
+      expectOk(await call("scanNow", {}));
+      showNotice({ level: "info", text: t("scanStarted") });
+      await refresh();
+    });
+  }
+
+  /**
+   * 请宿主弹出授权对话框：还没授权时扩展照常激活，只是会话能力报 not-granted，扫描读不到任何会话。
+   * 授权对话框由宿主弹（extension-host.md §18.1 H12），插件只负责发起请求。
+   * @returns {Promise<boolean>}
+   */
+  function requestGrant() {
+    return runAction("grant", async () => {
+      expectOk(await call("requestGrant", {}));
+      await refresh();
+    });
+  }
+
+  /**
+   * 在主窗口打开一个会话：主任务或执行者的子会话。
+   * @param {string} sessionId 会话 id
+   * @returns {Promise<boolean>}
+   */
+  function openSession(sessionId) {
+    return runAction(`open:${sessionId}`, async () => {
+      expectOk(await call("openSession", { sessionId }));
+    });
+  }
+
+  /**
+   * 保存正在编辑的说明。编辑态在工具确认成功后才退出：失败了草稿还在，用户不用重填。
+   * @param {TaskView} task
+   * @returns {Promise<boolean>}
+   */
+  function saveEdit(task) {
+    const draft = board.editing;
+    return act(
+      task,
+      "updateTask",
+      {
+        taskId: task.id,
+        patch: { details: draft?.details ?? "", acceptance: draft?.acceptance ?? "" },
+      },
+      () => {
+        board.editing = null;
+      },
+    );
+  }
+
+  /**
+   * 重试向某个主任务汇报（它的汇报之前无法送达）。
+   * @param {string} parentSessionId
+   * @returns {Promise<boolean>}
+   */
+  function retryParent(parentSessionId) {
+    return runAction(`parent:${parentSessionId}`, async () => {
+      expectOk(await call("retryParent", { parentSessionId }));
+      await refresh();
+    });
+  }
+
+  /** @type {BoardCoreApi} */
+  const extra = {
+    board,
+    visibleTasks,
+    refresh,
+    start,
+    addTask,
+    scanNow,
+    requestGrant,
+    openSession,
+    refineTask: (task) => act(task, "refineTask", { taskId: task.id }),
+    cancelTask: (task) => act(task, "cancelTasks", { taskIds: [task.id] }),
+    reopenTask: (task) => act(task, "reopenTasks", { taskIds: [task.id] }),
+    claimTask: (task) => act(task, "claimNow", { taskId: task.id }),
+    resendReport: (task) =>
+      act(task, "resendReport", { taskIds: [task.id] }, () =>
+        showNotice({ level: "info", text: t("resendDone") }),
+      ),
+    saveEdit,
+    retryParent,
+  };
+  Object.assign(base, extra);
+})();
+
+</script>
+<script>
+// 看板页的框架部分：顶栏（扫描状态与最近一次错误）、筛选栏、添加任务表单、提示条，以及列表要用的节点复用工具。
+// 分组在 board-view.mjs，单条任务的卡片在 board-cards.mjs；按签名更新内容的 sync、下拉框与按钮的构造在
+// host.mjs（设置页也用）。
+//
+// 每次渲染都从状态重画，但「重画」不等于「重建」：没变的内容原样保留，正在输入的标题、正打开的下拉都不会被
+// 每 5 秒一次的轮询打断。输入框的值不在这里写（只有添加成功后清空标题）；表单里的选择记在 board.draft，
+// 渲染时按它回填。
+
+"use strict";
+
+/** @typedef {import("./common/shared.mjs").Priority} Priority */
+/** @typedef {import("./common/shared.mjs").BoardSnapshot} BoardSnapshot */
+/** @typedef {import("./board-core.mjs").BoardBase} BoardBase */
+
+/**
+ * reconcile 的一行：键、签名、要不要无条件保留节点，以及渲染用的数据。
+ * @template T
+ * @typedef {{key: string, signature: string, keep: boolean, data: T}} Row
+ */
+
+/** reconcile 的节点缓存里的一项。 @typedef {{node: HTMLElement, signature: string}} Slot */
+
+/**
+ * 本文件补挂到 window.__taskBoard 上的成员。
+ * @typedef {object} ChromeApi
+ * @property {() => void} renderChrome
+ * @property {<T>(container: HTMLElement, rows: Row<T>[], build: (data: T) => HTMLElement,
+ *   cache: Map<string, Slot>) => void} reconcile
+ * @property {(priority: Priority) => string} priorityLabel
+ * @property {(snapshot: BoardSnapshot) => [string, string][]} typeOptions 分类下拉的选项，第一项是「全部分类」
+ */
+
+/** 前面几个文件与本文件一起提供的交接对象。 @typedef {BoardBase & ChromeApi} ChromeBase */
+
+(() => {
+  const base = /** @type {BoardBase} */ (
+    /** @type {unknown} */ (Reflect.get(window, "__taskBoard"))
+  );
+  const {
+    state,
+    board,
+    SEGMENTS,
+    PRIORITIES,
+    readChoice,
+    $,
+    el,
+    t,
+    applyStaticTexts,
+    showNotice,
+    render,
+    sync,
+    fillSelect,
+    select,
+    input,
+    button,
+    parentItems,
+  } = base;
+
+  /** 优先级的文案键。 */
+  const PRIORITY_TEXT = /** @type {Record<Priority, string>} */ ({
+    high: "priorityHigh",
+    medium: "priorityMedium",
+    low: "priorityLow",
+  });
+
+  // ---------------------------------------------------------------- 节点复用
+  /**
+   * 让容器里的子节点与 rows 一致（cache 是上一次的节点缓存，由这里维护）：键相同且签名没变的节点原样留着；
+   * 签名变了就重建一个（重建前要把旧节点从 DOM 里去掉，否则新旧两份会同时留在页面上）；
+   * 不在 rows 里的节点移除。位置不变的节点不重新插入：移动节点会让里面的输入框失去焦点。
+   * @template T
+   * @param {HTMLElement} container
+   * @param {Row<T>[]} rows 目标列表，顺序即显示顺序
+   * @param {(data: T) => HTMLElement} build
+   * @param {Map<string, Slot>} cache
+   */
+  function reconcile(container, rows, build, cache) {
+    const used = new Set();
+    rows.forEach((row, index) => {
+      used.add(row.key);
+      const cached = cache.get(row.key);
+      let node;
+      if (cached !== undefined && (cached.signature === row.signature || row.keep)) {
+        node = cached.node;
+      } else {
+        node = build(row.data);
+        cached?.node.remove();
+        cache.set(row.key, { node, signature: row.signature });
+      }
+      if (container.children[index] !== node)
+        container.insertBefore(node, container.children[index] ?? null);
+    });
+    for (const [key, slot] of cache) {
+      if (!used.has(key)) {
+        slot.node.remove();
+        cache.delete(key);
+      }
+    }
+  }
+
+  /** 分类下拉的选项：第一项是「全部分类」（值为空串）。 @param {BoardSnapshot} snapshot @returns {[string, string][]} */
+  const typeOptions = (snapshot) => /** @type {[string, string][]} */ ([
+    ["", t("allTypes")],
+    ...snapshot.config.taskTypes.map(({ key, label }) => [key, label]),
+  ]);
+
+  // ---------------------------------------------------------------- 顶栏
+  /**
+   * 扫描状态的一句话：扫描中 / 下次扫描的时刻 / 尚未扫描。时刻按界面语言显示时分。
+   * @param {BoardSnapshot} snapshot
+   * @returns {string}
+   */
+  function scanStateText(snapshot) {
+    const scheduler = snapshot.scheduler;
+    if (scheduler.running) return t("scanning");
+    if (scheduler.nextScanAt === null)
+      return scheduler.lastScanAt === null ? t("neverScanned") : "";
+    if (scheduler.nextScanAt <= Date.now()) return t("scanOverdue");
+    const time = new Date(scheduler.nextScanAt).toLocaleTimeString(
+      state.locale === "zh" ? "zh-CN" : "en-US",
+      { hour: "2-digit", minute: "2-digit" },
+    );
+    return t("nextScan", { time });
+  }
+
+  // ---------------------------------------------------------------- 筛选栏与添加表单
+  /** 画七个状态分段与各自的计数（计数跟随分类筛选，见 snapshot.mjs 的 segmentCounts）。 @param {BoardSnapshot} snapshot */
+  function drawSegments(snapshot) {
+    const counts = base.segmentCounts(snapshot, board.typeFilter);
+    sync(
+      $("status-filter"),
+      JSON.stringify([[...counts], board.statusFilter, state.locale]),
+      () => {
+        $("status-filter").replaceChildren(
+          ...SEGMENTS.map((segment) => {
+            const item = /** @type {HTMLButtonElement} */ (el("button", "segment", null));
+            item.type = "button";
+            item.dataset.status = segment.key;
+            item.setAttribute("aria-pressed", String(segment.key === board.statusFilter));
+            item.append(
+              el("span", "", t(segment.text)),
+              el("span", "segment-count", String(counts.get(segment.key))),
+            );
+            return item;
+          }),
+        );
+      },
+    );
+  }
+
+  /**
+   * 让添加表单的三个选择落在现有选项上：分类被删、主任务消失时退回第一个；主任务第一次默认取当前焦点会话。
+   * 没有主任务或没有分类时无法添加：原因写在表单下面，按钮禁用。
+   * @param {BoardSnapshot} snapshot
+   */
+  function drawComposer(snapshot) {
+    const types = snapshot.config.taskTypes.map(
+      ({ key, label }) => /** @type {[string, string]} */ ([key, label]),
+    );
+    const parents = base.parentOptions(snapshot);
+    const parentChoices = parentItems(parents);
+    const parentIds = parents.map((parent) => parent.sessionId);
+    const focusId = snapshot.focusSession?.sessionId ?? "";
+    const draft = board.draft;
+    if (!types.some(([key]) => key === draft.type)) draft.type = types[0]?.[0] ?? "";
+    if (!parentIds.includes(draft.parentSessionId)) {
+      draft.parentSessionId = parentIds.includes(focusId) ? focusId : (parentIds[0] ?? "");
+    }
+    const priorities = PRIORITIES.map((item) => /** @type {[string, string]} */ ([
+      item,
+      t(PRIORITY_TEXT[item]),
+    ]));
+    fillSelect(select("new-type"), types, draft.type, draft.type);
+    fillSelect(select("new-priority"), priorities, draft.priority, draft.priority);
+    fillSelect(select("new-parent"), parentChoices, draft.parentSessionId, draft.parentSessionId);
+    const blocked = parentIds.length === 0 ? t("noParent") : types.length === 0 ? t("noTypes") : "";
+    $("composer-hint").textContent = blocked;
+    $("composer-hint").hidden = blocked === "";
+    button("add-task").disabled =
+      blocked !== "" || state.pending.has("add") || input("new-title").value.trim() === "";
+  }
+
+  /** 画顶栏、筛选栏、添加表单与提示条。还没读到看板时只画不依赖快照的部分。 */
+  function renderChrome() {
+    applyStaticTexts(document);
+    // 标签页标题跟随页首标题：文案取不到时它仍是模板里预置的中文。
+    document.title = $("heading").textContent;
+    const snapshot = state.snapshot;
+    base.drawNotice();
+    const lastError = snapshot?.scheduler.lastError ?? "";
+    $("scan-state").textContent = snapshot === null ? "" : scanStateText(snapshot);
+    $("scan-error").hidden = lastError === "";
+    $("scan-error").children[0].textContent =
+      lastError === "" ? "" : t("lastError", { detail: lastError });
+    button("scan-now").disabled = state.pending.has("scan");
+    button("grant").disabled = state.pending.has("grant");
+    if (snapshot === null) return;
+    drawSegments(snapshot);
+    fillSelect(select("type-filter"), typeOptions(snapshot), board.typeFilter, "");
+    $("task-count").textContent = t("taskCount", { n: String(base.visibleTasks(snapshot).length) });
+    drawComposer(snapshot);
+    // 添加在途时按钮换成进行中的说法（静态文案每次渲染都会先写一遍「添加任务」，这里紧接着覆盖）。
+    button("add-task").textContent = state.pending.has("add") ? t("adding") : t("newTask");
+  }
+
+  // ---------------------------------------------------------------- 事件
+  /**
+   * 添加任务：标题取输入框，其余三个取下拉框当前的值（表单里的值就是用户看到的，比草稿可靠）。
+   * 成功后清空标题；失败时输入原样保留。
+   * @returns {Promise<void>}
+   */
+  async function onAdd() {
+    const title = input("new-title").value.trim();
+    if (title === "") {
+      showNotice({ level: "error", text: t("titleRequired") });
+      return;
+    }
+    const added = await base.addTask({
+      parentSessionId: select("new-parent").value,
+      type: select("new-type").value,
+      title,
+      priority: select("new-priority").value,
+    });
+    if (added) input("new-title").value = "";
+  }
+
+  /** 表单里某个下拉框的选择变了：记进草稿并重绘（渲染按草稿回填下拉框，两边始终一致）。 @param {"type" | "priority" | "parentSessionId"} field */
+  const onDraftChange = (field) => () => {
+    const sources = { type: "new-type", priority: "new-priority", parentSessionId: "new-parent" };
+    board.draft[field] = select(sources[field]).value;
+    render();
+  };
+
+  /** @type {ChromeApi} */
+  const extra = {
+    renderChrome,
+    reconcile,
+    priorityLabel: (item) => t(PRIORITY_TEXT[item]),
+    typeOptions,
+  };
+  Object.assign(base, extra);
+
+  // ---------------------------------------------------------------- 事件绑定：提示条按钮按 data-action 分发
+  button("scan-now").addEventListener("click", () => void base.scanNow());
+  button("grant").addEventListener("click", () => void base.requestGrant());
+  $("status-filter").addEventListener("click", (event) => {
+    const target = event.target instanceof Element ? event.target.closest("[data-status]") : null;
+    const status = readChoice(
+      target?.getAttribute("data-status"),
+      SEGMENTS.map((segment) => segment.key),
+    );
+    if (status === null) return;
+    board.statusFilter = status;
+    render();
+  });
+  select("type-filter").addEventListener("change", () => {
+    board.typeFilter = select("type-filter").value;
+    render();
+  });
+  input("new-title").addEventListener("input", () => render());
+  input("new-title").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void onAdd();
+    }
+  });
+  select("new-type").addEventListener("change", onDraftChange("type"));
+  select("new-priority").addEventListener("change", onDraftChange("priority"));
+  select("new-parent").addEventListener("change", onDraftChange("parentSessionId"));
+  button("add-task").addEventListener("click", () => void onAdd());
+  button("notice-action").addEventListener("click", () => {
+    if ($("notice-action").dataset.action === "retry") void base.refresh();
+    else showNotice(null);
+  });
+})();
+
+</script>
+<script>
+// 看板页的卡片与展开区：一张任务卡片的构建（头部、执行者入口、操作按钮、展开详情与编辑表单）。
+// 卡片怎么按签名复用进列表、点击怎么分发在 board-view.mjs；分组排序与可用操作的规则在 snapshot.mjs（纯函数）。
+//
+// 卡片不是每次渲染都重建：reconcile 按签名复用节点，签名是本文件的 cardSignature——任何一项变了才重建。
+// 任务标题、详细说明、汇报文本都来自模型输出，全部经 el() 的 textContent 写入。
+
+"use strict";
+
+/** @typedef {import("./common/shared.mjs").TaskView} TaskView */
+/** @typedef {import("./common/shared.mjs").TaskStatus} TaskStatus */
+/** @typedef {import("./board-chrome.mjs").ChromeBase} ChromeBase */
+
+/** 画一张卡片要用的数据：任务本身加上分类显示名表。 @typedef {{task: TaskView, labels: Record<string, string>}} CardData */
+
+/**
+ * 本文件补挂到 window.__taskBoard 上的成员。
+ * @typedef {object} CardsApi
+ * @property {(data: CardData) => HTMLElement} buildCard
+ * @property {(task: TaskView, labels: Record<string, string>) => string} cardSignature 卡片签名，变了才重建
+ */
+
+/** 前面几个文件与本文件一起提供的交接对象。 @typedef {ChromeBase & CardsApi} CardsBase */
+
+(() => {
+  const base = /** @type {ChromeBase} */ (
+    /** @type {unknown} */ (Reflect.get(window, "__taskBoard"))
+  );
+  const { state, board, el, t, actionButton, priorityLabel } = base;
+
+  /** 状态的文案键。 */
+  const STATUS_TEXT = /** @type {Record<TaskStatus, string>} */ ({
+    todo: "statusTodo",
+    claiming: "statusClaiming",
+    running: "statusRunning",
+    blocked: "statusBlocked",
+    done: "statusDone",
+    failed: "statusFailed",
+    canceled: "statusCanceled",
+  });
+
+  /** 一张卡片的签名：任务的全部字段、分类显示名、语言、是否展开、是否在编辑、是否有动作在途——任何一项变了才重建。 */
+  const cardSignature = (
+    /** @type {TaskView} */ task,
+    /** @type {Record<string, string>} */ labels,
+  ) =>
+    JSON.stringify([
+      task,
+      labels[task.type],
+      state.locale,
+      board.expanded.has(task.id),
+      state.pending.has(task.id),
+      board.editing?.taskId === task.id,
+    ]);
+
+  // ---------------------------------------------------------------- 展开区
+  /** 造一个多行输入框：field 是它在编辑草稿里的字段名，输入时按它回写草稿。 */
+  const fieldArea = (
+    /** @type {string} */ field,
+    /** @type {string} */ label,
+    /** @type {string} */ value,
+  ) => {
+    const area = /** @type {HTMLTextAreaElement} */ (el("textarea", "area", null));
+    area.value = value;
+    area.rows = 4;
+    area.dataset.field = field;
+    const wrap = el("label", "field", null);
+    wrap.append(el("span", "field-label", label), area);
+    return wrap;
+  };
+
+  /** 详情里的一节：标题加正文；正文为空时用空态提示。 */
+  const section = (
+    /** @type {string} */ title,
+    /** @type {string} */ text,
+    /** @type {string} */ emptyText,
+  ) => {
+    const wrap = el("div", "field", null);
+    const body =
+      text === "" ? el("p", "field-text is-empty", emptyText) : el("p", "field-text", text);
+    wrap.append(el("span", "field-label", title), body);
+    return wrap;
+  };
+
+  /** 只读详情：说明与验收标准始终显示；结果与文档更新只对已结束的任务显示；有失败原因时一并列出。 */
+  const readOnlyFields = (/** @type {TaskView} */ task) => [
+    section(t("details"), task.details, t("detailsEmpty")),
+    section(t("acceptance"), task.acceptance, t("acceptanceEmpty")),
+    ...(task.status === "done" || task.status === "failed"
+      ? [
+          section(t("result"), task.resultSummary, t("resultEmpty")),
+          section(t("docs"), task.docsNote, t(task.docsReported ? "docsNone" : "docsMissing")),
+        ]
+      : []),
+    ...(task.lastError === "" ? [] : [section(t("taskErrorTitle"), task.lastError, "")]),
+  ];
+
+  /** 编辑表单：两个输入框加「保存」「取消」，内容取自草稿而不是任务——草稿才是用户正在写的。 */
+  const editFields = (/** @type {TaskView} */ task) => {
+    const row = el("div", "card-actions", null);
+    row.append(
+      actionButton("save-edit", t("saveEdit"), state.pending.has(task.id)),
+      actionButton("cancel-edit", t("cancel"), false),
+    );
+    return [
+      fieldArea("details", t("details"), board.editing?.details ?? ""),
+      fieldArea("acceptance", t("acceptance"), board.editing?.acceptance ?? ""),
+      row,
+    ];
+  };
+
+  // ---------------------------------------------------------------- 卡片
+  /**
+   * 画一张卡片，自上而下：头部（编号、分类、优先级、标题、状态）、执行者入口、操作按钮、展开区。
+   * 按钮都带 data-action，点击由列表统一分发。
+   * @param {CardData} data
+   * @returns {HTMLElement}
+   */
+  function buildCard(data) {
+    const { task, labels } = data;
+    const editing = board.editing?.taskId === task.id;
+    const open = editing || board.expanded.has(task.id);
+    const busy = state.pending.has(task.id);
+    const card = el("li", "card", null);
+    card.dataset.taskId = task.id;
+    // 记下这张卡片是不是在编辑态：只有在编辑态的卡片才保留节点（见 board-view.mjs 的 renderGroup keep 判断），
+    // 刚点「编辑说明」时卡片要重建，里面才有输入框。
+    card.dataset.editing = editing ? "1" : "0";
+    const head = el("div", "card-head", null);
+    head.dataset.action = "toggle";
+    head.tabIndex = 0;
+    head.setAttribute("role", "button");
+    head.setAttribute("aria-expanded", String(open));
+    // 悬停提示说明点头部可以展开或收起；箭头符号本身不表意。
+    head.title = t(open ? "collapse" : "expand");
+    head.append(
+      el("span", "caret", open ? "▾" : "▸"),
+      el("span", "task-id", task.id),
+      el("span", "tag", Object.hasOwn(labels, task.type) ? labels[task.type] : task.type),
+      el("span", `prio prio-${task.priority}`, priorityLabel(task.priority)),
+      el("span", "card-title", task.title),
+      el("span", `card-status status-${task.status}`, t(STATUS_TEXT[task.status])),
+    );
+    /** 头部与展开区之间的各行：执行者入口、操作按钮（编辑时不显示）。 @type {HTMLElement[]} */
+    const middle = [];
+    if (task.assigneeSessionId !== null) {
+      const openExecutor = actionButton("open-session", `${t("executor")} · ${t("open")}`, false);
+      openExecutor.dataset.sessionId = task.assigneeSessionId;
+      const meta = el("div", "card-meta", null);
+      meta.append(openExecutor);
+      middle.push(meta);
+    }
+    if (!editing) {
+      const actions = base.actionsFor(task);
+      const row = el("div", "card-actions", null);
+      if (actions.refine !== "none") {
+        row.append(
+          actionButton(
+            "refine",
+            actions.refine === "running" ? t("refining") : t("refine"),
+            busy || actions.refine === "running",
+          ),
+        );
+      }
+      if (actions.edit) row.append(actionButton("edit", t("edit"), busy));
+      if (actions.claim) row.append(actionButton("claim", t("claim"), busy));
+      if (actions.cancel) row.append(actionButton("cancel", t("cancel"), busy));
+      if (actions.resend) row.append(actionButton("resend", t("resend"), busy));
+      if (actions.reopen) row.append(actionButton("reopen", t("reopen"), busy));
+      middle.push(row);
+    }
+    const body = el("div", "card-body", null);
+    body.hidden = !open;
+    body.append(...(editing ? editFields(task) : readOnlyFields(task)));
+    card.append(head, ...middle, body);
+    return card;
+  }
+
+  /** @type {CardsApi} */
+  const extra = { buildCard, cardSignature };
+  Object.assign(base, extra);
+})();
+
+</script>
+<script>
+// 看板页的列表部分：把 board-cards.mjs 建好的分组与卡片按签名复用进列表、处理列表里的点击与键盘，
+// 并注册整页渲染、交给启动流程。卡片与展开区的构建在 board-cards.mjs。
+//
+// 卡片不是每次渲染都重建：reconcile 按签名复用节点，正在编辑的卡片无条件保留——所以每 5 秒一次的轮询
+// 不会冲掉用户正在编辑的输入框。分组排序与可用操作的规则在 snapshot.mjs（纯函数），这里只负责装起来。
+// 任务标题、详细说明、汇报文本都来自模型输出，全部经 el() 的 textContent 写入。
+
+"use strict";
+
+/** @typedef {import("./common/shared.mjs").TaskView} TaskView */
+/** @typedef {import("./common/shared.mjs").ParentView} ParentView */
+/** @typedef {import("./common/shared.mjs").BoardSnapshot} BoardSnapshot */
+/** @typedef {import("./common/projection.mjs").TaskGroup} TaskGroup */
+/** @typedef {import("./board-cards.mjs").CardsBase} CardsBase */
+
+(() => {
+  const base = /** @type {CardsBase} */ (
+    /** @type {unknown} */ (Reflect.get(window, "__taskBoard"))
+  );
+  const {
+    state,
+    board,
+    isRecord,
+    $,
+    el,
+    t,
+    render,
+    sync,
+    reconcile,
+    actionButton,
+    buildCard,
+    cardSignature,
+  } = base;
+
+  /** 读不到主任务信息时的占位：主任务 id 来自任务数据，按它取 parents 可能取不到。 */
+  const NO_PARENT = /** @type {ParentView} */ ({ title: "", missing: false, unreachable: false });
+  /** 任务上的动作名 → board-core 里对应的写动作。「编辑说明」不改看板，在点击处理里单独做。 */
+  const TASK_ACTIONS = /** @type {Record<string, (task: TaskView) => Promise<boolean>>} */ ({
+    refine: base.refineTask,
+    claim: base.claimTask,
+    cancel: base.cancelTask,
+    reopen: base.reopenTask,
+    resend: base.resendReport,
+    "save-edit": base.saveEdit,
+  });
+
+  /** 分组的节点缓存（键是主任务 id），以及每个分组里卡片的节点缓存（键是任务 id）。 */
+  const groupCache = new Map();
+  const cardCaches = new Map();
+
+  // ---------------------------------------------------------------- 卡片与分组
+  /** 分组头：主任务标题（点击打开它的会话）、失联与会话读不到的标记、重试按钮、任务数。 */
+  const groupHead = (
+    /** @type {TaskGroup} */ group,
+    /** @type {ParentView} */ parent,
+    /** @type {boolean} */ retrying,
+  ) => {
+    const title = /** @type {HTMLButtonElement} */ (
+      el("button", "btn-link group-title", parent.title === "" ? t("untitledParent") : parent.title)
+    );
+    title.type = "button";
+    title.dataset.action = "open-parent";
+    title.dataset.sessionId = group.parentSessionId;
+    /** @type {HTMLElement[]} */
+    const nodes = [title];
+    if (parent.unreachable) nodes.push(el("span", "tag tag-danger", t("groupUnreachable")));
+    if (parent.missing) nodes.push(el("span", "tag tag-warning", t("parentMissing")));
+    // 两种情况都能靠「重试」恢复：它重新读一次主任务的会话信息，标记也就清掉了。
+    // 以前只有「汇报无法送达」那一种有按钮，会话读不到时面板上没有任何手动恢复的入口。
+    if (parent.unreachable || parent.missing) {
+      const retry = actionButton("retry-parent", t("retryParent"), retrying);
+      retry.dataset.sessionId = group.parentSessionId;
+      nodes.push(retry);
+    }
+    nodes.push(el("span", "topbar-state", t("taskCount", { n: String(group.tasks.length) })));
+    return nodes;
+  };
+
+  /** 画一个分组的空壳：只有标题行与卡片列表两个容器，内容各自按签名更新。 */
+  const buildGroup = (/** @type {TaskGroup} */ group) => {
+    const node = el("section", "group", null);
+    node.dataset.parent = group.parentSessionId;
+    node.append(el("header", "group-head", null), el("ul", "cards", null));
+    cardCaches.set(group.parentSessionId, new Map());
+    return node;
+  };
+
+  /** 更新一个分组的标题行与卡片。 */
+  const renderGroup = (
+    /** @type {BoardSnapshot} */ snapshot,
+    /** @type {TaskGroup} */ group,
+    /** @type {Record<string, string>} */ labels,
+  ) => {
+    const cached = groupCache.get(group.parentSessionId);
+    if (cached === undefined) return;
+    const { node } = cached;
+    const retrying = state.pending.has(`parent:${group.parentSessionId}`);
+    // 先 hasOwn 再取：主任务 id 来自任务数据，按它取 parents 可能取到原型链上的成员
+    // （例如 id 是 __proto__ 时会取到 Object.prototype）。
+    const known = Object.hasOwn(snapshot.parents, group.parentSessionId);
+    const info = known ? snapshot.parents[group.parentSessionId] : null;
+    const parent = isRecord(info) ? info : NO_PARENT;
+    const head = /** @type {HTMLElement} */ (node.children[0]);
+    sync(head, JSON.stringify([parent, group.tasks.length, state.locale, retrying]), () => {
+      head.replaceChildren(...groupHead(group, parent, retrying));
+    });
+    const cache = cardCaches.get(group.parentSessionId) ?? new Map();
+    const rows = group.tasks.map((task) => {
+      const cached = cache.get(task.id);
+      const editing = board.editing?.taskId === task.id;
+      // 已经在编辑态的卡片保留节点：输入框里的内容与焦点不能被每 5 秒一次的轮询冲掉。
+      // 刚点「编辑说明」的那一次不保留——卡片要重建，编辑表单才会出现在里面。
+      const keep = editing && cached !== undefined && cached.node.dataset.editing === "1";
+      return { key: task.id, signature: cardSignature(task, labels), keep, data: { task, labels } };
+    });
+    reconcile(/** @type {HTMLElement} */ (node.children[1]), rows, buildCard, cache);
+  };
+
+  /** 画列表：加载态、空态，或分组与卡片。 */
+  function renderList() {
+    const snapshot = state.snapshot;
+    const list = $("list");
+    if (snapshot === null) {
+      // 一次都没读到：加载中，或者读取失败（原因在提示条里，列表区不重复）。
+      list.replaceChildren(
+        ...(board.phase === "connecting" ? [el("div", "state", t("loading"))] : []),
+      );
+      return;
+    }
+    const labels = base.typeLabelMap(snapshot);
+    const groups = base.groupTasks(base.visibleTasks(snapshot));
+    if (groups.length === 0) {
+      // 看板本来就没有任务，还是筛选后没有：两种空态的说法不同。
+      const fresh = snapshot.tasks.length === 0;
+      const empty = el("div", "state", null);
+      empty.append(el("strong", "", t(fresh ? "emptyTitle" : "noMatch")));
+      if (fresh) empty.append(el("span", "", t("emptyHint")));
+      list.replaceChildren(empty);
+      groupCache.clear();
+      cardCaches.clear();
+      return;
+    }
+    reconcile(
+      list,
+      groups.map((group) => ({
+        key: group.parentSessionId,
+        signature: "",
+        keep: false,
+        data: group,
+      })),
+      buildGroup,
+      groupCache,
+    );
+    for (const key of cardCaches.keys()) {
+      if (!groupCache.has(key)) cardCaches.delete(key);
+    }
+    for (const group of groups) renderGroup(snapshot, group, labels);
+  }
+
+  // ---------------------------------------------------------------- 事件
+  /** 展开或收起一条任务。 */
+  const toggleTask = (/** @type {string} */ taskId) => {
+    if (!board.expanded.delete(taskId)) board.expanded.add(taskId);
+  };
+
+  /**
+   * 列表里的点击：按最近那个带 data-action 的控件分发。会话类动作只认按钮上的 data-session-id；
+   * 任务类动作从卡片上的任务 id 找回任务。
+   * @param {MouseEvent} event
+   */
+  function onListClick(event) {
+    const origin = event.target instanceof Element ? event.target : null;
+    const control = /** @type {HTMLElement | null} */ (origin?.closest("[data-action]") ?? null);
+    const action = control?.dataset.action ?? "";
+    const sessionId = control?.dataset.sessionId ?? null;
+    const taskId = origin?.closest("[data-task-id]")?.getAttribute("data-task-id") ?? null;
+    const task =
+      taskId === null ? null : (state.snapshot?.tasks.find((item) => item.id === taskId) ?? null);
+    if (action === "toggle" && taskId !== null) toggleTask(taskId);
+    else if (action === "open-parent" || action === "open-session") {
+      if (sessionId !== null) void base.openSession(sessionId);
+    } else if (action === "retry-parent") {
+      if (sessionId !== null) void base.retryParent(sessionId);
+    } else if (action === "cancel-edit") board.editing = null;
+    else if (action === "edit" && task !== null) {
+      board.editing = { taskId: task.id, details: task.details, acceptance: task.acceptance };
+    } else if (task !== null && Object.hasOwn(TASK_ACTIONS, action)) {
+      void TASK_ACTIONS[action](task);
+    }
+    render();
+  }
+
+  // ---------------------------------------------------------------- 启动：注册整页的渲染函数并交给启动流程
+  base.setRender(() => {
+    base.renderChrome();
+    renderList();
+  });
+  $("list").addEventListener("click", onListClick);
+  $("list").addEventListener("input", (event) => {
+    // 编辑中的输入框：内容实时回写草稿，轮询重绘时草稿不丢。
+    const area = event.target instanceof HTMLTextAreaElement ? event.target : null;
+    const field = area?.dataset.field;
+    if (
+      board.editing !== null &&
+      area !== null &&
+      (field === "details" || field === "acceptance")
+    ) {
+      board.editing[field] = area.value;
+    }
+  });
+  $("list").addEventListener("keydown", (event) => {
+    // 卡片头部是 role=button 的 div：回车与空格也要能展开。
+    const head =
+      event.target instanceof Element && event.target.hasAttribute("data-action")
+        ? event.target
+        : null;
+    const taskId = head?.closest("[data-task-id]")?.getAttribute("data-task-id") ?? null;
+    if (taskId === null || (event.key !== "Enter" && event.key !== " ")) return;
+    event.preventDefault();
+    toggleTask(taskId);
+    render();
+  });
+  void base.boot("board", base.start);
+})();
+
+</script>
+  </body>
+</html>

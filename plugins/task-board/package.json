@@ -1,0 +1,12 @@
+{
+  "name": "task-board",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ZCode 任务看板扩展：主任务把工作拆成任务发布到看板，插件定时扫描并自动派子任务执行、汇报进度。零第三方依赖。",
+  "type": "module",
+  "imports": {
+    "#session-control/contract/*": {
+      "types": "./test/host-contract/*.ts"
+    }
+  }
+}

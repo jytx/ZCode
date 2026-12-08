@@ -1,0 +1,273 @@
+<!doctype html>
+<!-- 看板设置页面（扩展视图，docs/plugins/extension-host.md §8）。
+     运行在宿主沙箱（CSP default-src none）：样式与脚本全部内联，禁止外部资源；沙箱只服务这一个 HTML 文件。
+     数据只经 window.zcode.callTool 调视图工具（设计文档 13.5）：读走 getBoard，改走 saveConfig 与 saveBrief。
+     文案由扩展进程经 getTexts 下发：带 data-text / data-placeholder / data-aria 的元素由脚本按文案填写，
+     这里预置的中文只是取不到文案时的兜底。
+     分类名、brief 的两段文字都来自用户或模型输出：脚本只用 textContent 与表单控件的 value 写入，不拼接 HTML。
+     表单不真正提交（CSP 的 form-action 为 none）：外层 form 只用来获得回车提交与原生的数值范围校验。 -->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>看板设置</title>
+    <style>
+/* 颜色优先用宿主下发的主题变量（握手后写入 :root，键名是 MCP Apps 的标准样式变量）；握手完成前或变量缺失时 用两套回退值，由 data-theme 切换。data-theme 由宿主在下发文档时预置（首帧即正确明暗），握手后页面再按 hostContext.theme 更新——这里不写死它，写死了宿主就不会预置。与看板页同一套取值。 */
+:root {
+color-scheme: light; --fb-bg: #ffffff; --fb-surface: #f6f7f8; --fb-hover: #eceef1; --fb-fg: #1f2328; --fb-subtle: #6a737d; --fb-border: #d8dce1; --fb-brand: #1f6feb; --fb-brand-fg: #ffffff; --fb-info: #1f6feb; --fb-warning: #9a6700; --fb-danger: #cf222e;
+}
+[data-theme="dark"] {
+color-scheme: dark; --fb-bg: #1b1d21; --fb-surface: #22252a; --fb-hover: #2a2e35; --fb-fg: #e8eaed; --fb-subtle: #9aa0a8; --fb-border: #33373e; --fb-brand: #5b9cf8; --fb-brand-fg: #0c1220; --fb-info: #6ea8fe; --fb-warning: #d4a72c; --fb-danger: #f85149;
+}
+:root {
+--bg: var(--color-background-primary, var(--fb-bg)); --surface: var(--color-background-secondary, var(--fb-surface)); --hover: var(--color-background-ghost, var(--fb-hover)); --fg: var(--color-text-primary, var(--fb-fg)); --subtle: var(--color-text-secondary, var(--fb-subtle)); --border: var(--color-border-primary, var(--fb-border)); --brand: var(--color-background-inverse, var(--fb-brand)); --brand-fg: var(--color-text-inverse, var(--fb-brand-fg)); --info: var(--color-text-info, var(--fb-info)); --warning: var(--color-text-warning, var(--fb-warning)); --danger: var(--color-text-danger, var(--fb-danger)); --radius: var(--border-radius-md, 6px); --font: var(--font-sans, -apple-system, "Segoe UI", "PingFang SC", sans-serif); --mono: var(--font-mono, ui-monospace, Menlo, Consolas, monospace);
+}
+* {
+box-sizing: border-box;
+}
+html,
+body {
+height: 100%;
+}
+body {
+margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.5 var(--font); display: flex; flex-direction: column;
+}
+h1 {
+margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap;
+}
+h2 {
+margin: 0 0 8px; font-size: 13px; font-weight: 600;
+}
+.topbar {
+display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border);
+}
+.topbar-state {
+flex: 1; min-width: 0; font-size: 12px; color: var(--subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* 提示条与确认条都带 display 规则：一律写成 :not([hidden])，作者样式才不会盖过 hidden 属性。 */
+.banner:not([hidden]) {
+display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 16px; font-size: 12px; color: var(--subtle); border-bottom: 1px solid var(--border);
+}
+.banner > span {
+flex: 1; min-width: 0; word-break: break-word;
+}
+.banner-danger {
+color: var(--danger);
+}
+.banner-warning {
+color: var(--warning);
+}
+.banner-info {
+color: var(--info);
+}
+.inline-banner:not([hidden]) {
+margin: 8px 0 0; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius);
+}
+.btn {
+border: 1px solid var(--border); border-radius: var(--radius); background: transparent; color: var(--fg); font: inherit; font-size: 12px; padding: 3px 10px; cursor: pointer; white-space: nowrap;
+}
+.btn:hover:not(:disabled) {
+background: var(--hover);
+}
+.btn:disabled {
+opacity: 0.5; cursor: default;
+}
+.btn-primary {
+border-color: transparent; background: var(--brand); color: var(--brand-fg);
+}
+.btn-primary:hover:not(:disabled) {
+background: var(--brand); filter: brightness(1.08);
+}
+.btn-ghost {
+border-color: transparent; color: var(--subtle);
+}
+.input, .select,
+.area {
+border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--fg); font: inherit; font-size: 12px; padding: 3px 8px; min-width: 0;
+}
+.input:focus, .select:focus,
+.area:focus {
+outline: none; border-color: var(--info);
+}
+.input[type="number"] {
+width: 7em;
+}
+.area {
+width: 100%; resize: vertical;
+}
+main {
+flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 16px;
+}
+.panel {
+border: 1px solid var(--border); border-radius: var(--radius); padding: 12px;
+}
+.grid {
+display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 16px; margin-bottom: 12px;
+}
+.field {
+display: block; min-width: 0;
+}
+.field-label {
+display: block; margin-bottom: 2px; font-size: 12px; color: var(--subtle);
+}
+.field .hint {
+margin: 2px 0 0;
+}
+.check {
+display: flex; align-items: center; gap: 6px; align-self: end; min-height: 26px;
+}
+.hint {
+margin: 0; font-size: 12px; color: var(--subtle);
+}
+.rows {
+list-style: none; margin: 0; padding: 0;
+}
+.row {
+display: flex; align-items: center; gap: 8px; padding: 4px 2px; border-bottom: 1px solid var(--border);
+}
+.row:last-child {
+border-bottom: none;
+}
+.row-key {
+flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px/1.5 var(--mono); color: var(--subtle);
+}
+.row-label {
+flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.row-count {
+flex: none; font-size: 12px; color: var(--subtle);
+}
+.empty-row {
+padding: 8px 2px; font-size: 12px; color: var(--subtle);
+}
+.composer {
+display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px;
+}
+.composer .input {
+flex: 1 1 120px;
+}
+.stack {
+display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+}
+.stack .field {
+width: 100%;
+}
+.stack .select {
+max-width: 100%;
+}
+</style>
+  </head>
+  <body>
+    <header class="topbar">
+      <h1 id="heading" data-text="title">看板设置</h1>
+      <span id="settings-state" class="topbar-state" role="status"></span>
+    </header>
+    <p id="notice" class="banner" role="status" hidden>
+      <span id="notice-text"></span>
+      <button id="notice-action" type="button" class="btn btn-ghost" hidden></button>
+    </p>
+
+    <main>
+      <!-- novalidate：取值范围写在输入框的 min / max 与下方的一行提示里，但不拦提交——
+         真正的校验在扩展进程的 saveConfig（core/config.mjs 的 validateConfigPatch），它给的是中文说明。
+         用原生的校验气泡会换成浏览器语言的提示，与插件其它地方的提示不一致。 -->
+      <form id="runtime-form" class="panel" novalidate>
+        <h2 data-text="runtimeTitle">运行参数</h2>
+        <div class="grid">
+          <label class="field"
+            ><span class="field-label" data-text="scanIntervalMinutes">扫描间隔（分钟）</span>
+            <input id="cfg-scanIntervalMinutes" class="input" type="number" step="1" required />
+            <p class="hint" data-range="scanIntervalMinutes"></p
+          ></label>
+          <label class="field"
+            ><span class="field-label" data-text="maxConcurrent">最大并发数</span>
+            <input id="cfg-maxConcurrent" class="input" type="number" step="1" required />
+            <p class="hint" data-range="maxConcurrent"></p
+          ></label>
+          <label class="field"
+            ><span class="field-label" data-text="blockedAfterMinutes">阻塞阈值（分钟）</span>
+            <input id="cfg-blockedAfterMinutes" class="input" type="number" step="1" required />
+            <p class="hint" data-range="blockedAfterMinutes"></p
+          ></label>
+          <label class="field"
+            ><span class="field-label" data-text="resultClipChars">结果截断字数</span>
+            <input id="cfg-resultClipChars" class="input" type="number" step="1" required />
+            <p class="hint" data-range="resultClipChars"></p
+          ></label>
+          <label class="check"
+            ><input id="cfg-claimReceipt" type="checkbox" /><span data-text="claimReceipt"
+              >认领时给主任务发一条回执</span
+            ></label
+          >
+          <label class="field"
+            ><span class="field-label" data-text="reportDetail">汇报详细程度</span>
+            <select id="cfg-reportDetail" class="select"></select
+          ></label>
+          <label class="field"
+            ><span class="field-label" data-text="reportMode">汇报触发方式</span>
+            <select id="cfg-reportMode" class="select"></select
+          ></label>
+        </div>
+        <button id="save-runtime" type="submit" class="btn btn-primary" data-text="save">
+          保存
+        </button>
+      </form>
+
+      <section class="panel">
+        <h2 data-text="typesTitle">分类管理</h2>
+        <ul id="type-list" class="rows"></ul>
+        <p id="type-confirm" class="banner banner-warning inline-banner" hidden>
+          <span id="type-confirm-text"></span>
+          <button id="type-confirm-yes" type="button" class="btn" data-text="confirm">确认</button>
+          <button id="type-confirm-no" type="button" class="btn btn-ghost" data-text="cancel">
+            取消
+          </button>
+        </p>
+        <div class="composer">
+          <input
+            id="new-type-key"
+            class="input"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            data-placeholder="newTypeKeyPlaceholder"
+            data-aria="typeKeyName"
+          />
+          <input
+            id="new-type-label"
+            class="input"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            data-placeholder="newTypeLabelPlaceholder"
+            data-aria="typeLabelName"
+          />
+          <button id="add-type" type="button" class="btn" data-text="addType">添加分类</button>
+        </div>
+        <p id="types-hint" class="hint" hidden></p>
+      </section>
+
+      <section class="panel stack">
+        <h2 data-text="briefTitle">主任务的 brief</h2>
+        <p class="hint" data-text="briefHint">子任务只继承这两条，不带完整对话历史。</p>
+        <label class="field"
+          ><span class="field-label" data-text="parentLabel">主任务</span>
+          <select id="brief-parent" class="select"></select
+        ></label>
+        <label class="field"
+          ><span class="field-label" data-text="premise">大前提</span>
+          <textarea id="brief-premise" class="area" rows="4"></textarea>
+        </label>
+        <label class="field"
+          ><span class="field-label" data-text="conclusions">方案结论</span>
+          <textarea id="brief-conclusions" class="area" rows="4"></textarea>
+        </label>
+        <button id="save-brief" type="button" class="btn btn-primary" data-text="saveBrief">
+          保存 brief
+        </button>
+        <p id="brief-hint" class="hint" hidden></p>
+      </section>
+    </main>
+    <!--__PANEL_SCRIPTS__-->
+  </body>
+</html>
