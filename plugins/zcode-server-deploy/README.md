@@ -2,7 +2,7 @@
 
 ZCode UI 插件。把「CentOS 7（glibc 2.17）无法运行官方 Node 22」的部署流程产品化：面板填参数 → 一键下载校验 → scp 上传 → 远程换 node、重打包、安装、起 daemon → 校验 `ready`。
 
-背景与脚本来历见设计文档 `discuss/zcode-server-deploy-plugin-design.md`；两个 bash 脚本来自会话 `session_8186cd04c512b7946eb3a60ed43ccbae` 的实测最终版。
+背景与脚本来历见设计文档 `discuss/zcode-server-deploy-plugin-design.md`；两个 bash 脚本来自某次部署会话的实测最终版。
 
 ## 功能
 

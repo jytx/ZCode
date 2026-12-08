@@ -3,7 +3,7 @@
 ## 背景
 
 CentOS 7（glibc 2.17）无法运行 ZCode server 发布包内置的官方 Node 22（需 glibc 2.28）。
-已有两段式部署脚本（会话 session_8186cd04c512b7946eb3a60ed43ccbae 产出，用户实测跑通）：
+已有两段式部署脚本（某次部署会话产出，用户实测跑通）：
 
 - Mac 侧 `deploy-zcode-server.sh`：下载 server 包 + glibc-217 Node 构建、sha256 校验、scp 上传、远程触发安装；
 - 服务器侧 `zcode-server-install.sh`：换 node、重打包、`update --from-archive` 安装、起 daemon、校验 `ready`。
