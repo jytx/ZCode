@@ -17,7 +17,13 @@ import {
 import { parseManifestSlots } from "../../../packages/shared/src/extension-host/manifestSlots.ts";
 
 const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-/** 本机已安装的 ZCode 3.19.1 里的扩展 API 版本（从安装包的 app.asar 中核对得到）。 */
+/**
+ * 清单声明的扩展 API 版本基准。
+ *
+ * 本机装的是 ZCode 4.1.2（从 app.asar 核对：扩展能力表与仓库里的 4.0.0 一致，
+ * 列表行也没有未读字段）。清单要求 ^1.4.0，实测被宿主正常接受，
+ * 这里按 1.4.0 校验——取下界最保守，宿主往后升版本也不会让校验失效。
+ */
 const INSTALLED_HOST_API_VERSION = "1.4.0";
 
 /** @returns {any} 插件清单 */

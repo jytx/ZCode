@@ -80,7 +80,8 @@ node scripts/build-panel.mjs
    用户还没看的时候写标记，看过之后清除 —— 与桌面侧栏蓝点同一份数据、同一套判定。
    宿主把该标记放进扩展的列表行（`packages/shared/src/extension-host/sessions.ts` 的
    `sessionListRowSchema`，由 `packages/services/src/extensions/sessionListPump.ts` 从任务投影映射过来）。
-2. **近似**：已发布的宿主版本（如 3.19.1）不下发这个字段，这时插件按
+2. **近似**：已发布的宿主版本（本机安装的 4.1.2 已核对：列表行 schema 里没有这个字段），
+   这时插件按
    「任务已跑完 + 该工作区上次打开之后它又更新过 + 不是上次看的那条」判断 ——
    即「跑完了没点」。粒度是工作区级，比宿主的消息级粗，可能有极个别误标。
 
