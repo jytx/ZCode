@@ -469,6 +469,103 @@ CreateSession(requestId: <模型编>)      CreateSession(project, prompt)
   返回身份，等于在最需要对账的时刻把身份藏起来。
 - 新增「名单」类常量前，先列出它的每一个消费者；消费者对同一个成员的答案不同时，就不该共用一份名单。
 
+### 0.16 派发联动：创建来源、子会话气泡与完成回报（2026-12-08 修订，本仓库扩展）
+
+`CreateSession` 建完就断：创建的首条输入不带来源，子会话不知道是谁建的它；父会话里只有一张通用
+兜底卡，看不到子会话的进度；子会话回合结束后，父会话只有守着 `WaitSessions`（单次上限 300 秒）才能
+知道，回合一结束就断了。本节补齐这三处。只做 App，独立 CLI 的 8 个工具不变。
+
+#### 创建来源
+
+会话类调用方的 `createSession.firstInput.source` 也带 `{ kind: "session", sessionId: 调用方会话 }`，
+与 `sendToSession` 同一做法。此前只有客户端类（扩展）带来源。CLI 入口早已接受全部来源种类，
+来源随输入事实落在 JSON 列，不改表结构、不改协议。效果是子会话首条气泡显示「来自会话 X」并可点击
+跳回，与 0.13 的来源提示同一条链路。旧 CLI 会静默剥掉这个字段，退化为改动前的行为。
+
+#### 默认继承派发会话模型
+
+会话类调用方调用 `CreateSession` 且省略 `model` 时，不再直接取 Host 全局偏好，而是优先沿用派发
+会话当前正在使用的模型与思考档位：
+
+- 来源事实：Host 在构造提交配置前，通过 `observeAppConversation` 读取派发会话（`context.rootSession`）
+  当前快照里的 `config`（优先 `config.modelSelection`，缺失字段补 `config.provider` / `config.model` / `config.thought`）。
+- 校验与回退：用当前 `ModelSelectionView` 复核——所属 Provider 存在且未隐藏、模型仍在目录内且思考
+  档位合法时，直接沿用原选择；模型仍在但原思考档位缺失或已失效时，补该模型的最高档（与桌面新建任务补档
+  规则一致）；读取父会话快照失败（非取消）或原 Provider/模型已不可用时，回落到 `view.preferredSelection`。
+- 边界不变：显式传入 `model` 时仍严格按 §18.1 H10 解析；客户端类调用方（如扩展）没有当前会话，省略
+  `model` 仍取 `view.preferredSelection`；独立 CLI 位置不变。`CreateSession` 与 `ListModels` 的模型面描述
+  同步写明「App 内省略 `model` 默认沿用当前会话模型」，避免模型误以为必须自己另挑模型。
+
+#### 子会话气泡
+
+父会话回合尾部的结果卡：图标、标题、一行预览，整卡可点，跳转子会话。
+
+- 挂载位置与定时任务卡、闲时任务卡、工作流运行卡同一层：回合正文/加载槽之后、操作栏之前；
+  与工作流运行卡同样不等父会话回复结束，只要 `CreateSession`/`ForkSession` 返回成功回执即立
+  即出现，避免父会话守着 `WaitSessions` 等待期间界面只剩折叠工具行而看不到子会话。工具行本
+  身并进会话工具的摘要组，不在正文上方再出现一张。
+- 图标即状态：运行中转圈，等审批或等回答为感叹号，已结束为气泡图标，失败为叉。状态读项目目录树
+  任务行的实时活动信息，与侧栏同源，不轮询、不为气泡发服务调用。
+- 预览行取会话索引已产出的 `lastAssistantPreview`（上限 120 字），经任务活动对象透传到任务行。
+- 点击复用 0.13 的导航请求通道；目录树里解析不到任务时保持可读但不可点击。
+
+#### 完成回报
+
+会话类调用方派发的操作——`CreateSession` 的首轮与 `SendToSession` 的每一轮——回合进入终态后，
+由 Host 把结果作为一条带来源的输入送回派发会话。入参 `reportBack` 缺省为开，传 `false` 关闭单次；
+该字段由 Host 消费，不进命令负载，也不参与请求身份。
+
+```mermaid
+sequenceDiagram
+  participant P as 派发会话
+  participant H as Local Host app-control
+  participant C as 子会话
+  P->>H: CreateSession / SendToSession
+  H->>C: createSession / sendText
+  H-->>P: 回执
+  Note over H: 回执通过输出复验后登记，订阅子会话状态流
+  C->>H: 回合终态（completed / interrupted / failed）
+  Note over H: 派发会话空闲则立即投递，忙则等它当前回合结束
+  H->>P: sendText，来源为子会话
+```
+
+规则：
+
+| 情形 | 处理 |
+| --- | --- |
+| 终态（completed / interrupted / failed） | 待回报。completed 附最后一条助手回复的节选 |
+| `needs_attention` | 不回报：派发会话无法代批，由气泡与系统通知体现 |
+| 派发会话空闲 | 立即投递，自动开新回合 |
+| 派发会话正在运行 | 等它当前回合结束再投递 |
+| 派发会话已通过 `WaitSessions` 看到该操作终态 | 不投递 |
+| 同一派发会话多条待回报 | 合并成一条，只唤醒一次 |
+| 目标就是派发会话自己 | 不登记 |
+| 观察流失效（owner 重启、断连、序列缺口） | 有界退避重订阅；仍判定不了则回报「状态未知」，不猜完成 |
+| 派发会话或子会话已删除 | 丢弃并记日志 |
+| Host 退出 | 登记表随进程丢弃，重启后不补发 |
+
+几个关键点：
+
+- **去重没有竞态窗口。** 终态那一帧会同时到达 `WaitSessions` 的订阅和回报的订阅，先后不可控，
+  所以投递一律推迟到派发会话回合结束之后，届时再看该操作是否已被 wait 观察到。标记点在 Host 的
+  `observations.open`：wait 用的状态流每出现一个终态快照，就给对应登记打标。
+- **投递复用 `sendToSession`，以客户端类调用方身份。** `clientId` 为 `delegation-report`，
+  `inputSource` 为 `{ kind: "session", sessionId: 子会话 }`。授权范围、输出复验、CommandInbox
+  幂等全部沿用，不经过模型工具，不需要审批。这是 §17.2 之外第三个使用客户端类的可信组件。
+- **幂等身份**由「目标会话 ID + 操作 commandId」确定性派生；合并回报取各成员身份排序后拼接。
+  同一身份重试命中 `duplicate`；Host 自身不重试投递，失败即丢弃并记日志。
+- **回报本身不登记新的观察**：它不是模型派发的操作，不会自我循环。
+- **节选是子会话模型的输出**，会进入派发会话的用户轮，所以标明是参考信息并限长 2000 字。
+- 终态判定、投递裁决与正文构造是不含 IO 的纯函数，放在 `@zcode/session-control`，由该包的单测
+  覆盖；Host 的 `app-control` 只做登记、订阅与投递的接线。
+
+#### 未来修改约束
+
+- 不要把父子关系写进 CLI 的 `parent_id`：它同时决定根会话过滤、删除连带检查、控制工具注入和运行时
+  的父配置继承，派发关系只需要首条输入的来源。
+- 不要让回报绕过 facade 直接下发命令：授权与幂等都挂在 facade 上。
+- 新增会使用客户端类的可信组件时，同步更新 `docs/plugins/extension-host.md` §17.2。
+
 ## 1. 两种运行位置的对象与边界
 
 | 维度       | 独立 CLI 工具                                          | App 工具                                            |
@@ -530,9 +627,9 @@ App 工具操作侧栏中的产品会话。当前普通产品 task 使用同一�
 | `ListProjects`       | `query?`                                                                | 列出可访问项目及所属设备，不启动 Agent           |
 | `ListSessions`       | `project?`, `archived`（exclude / include / only）, `query?`, `cursor?` | 列出产品会话及状态、归属和 availableActions      |
 | `ReadSession`        | `sessionId`, `view`（summary / messages）, `cursor?`, `limit?`          | 后台读取状态或消息，不导航、不标已读             |
-| `CreateSession`      | `project`, `prompt`, `model?`, `retryOf?`                               | 在项目中创建产品会话并提交首条输入，默认不抢焦点 |
+| `CreateSession`      | `project`, `prompt`, `model?`, `reportBack?`, `retryOf?`                  | 在项目中创建产品会话并提交首条输入，默认不抢焦点；回合终态回报派发会话（0.16） |
 | `ForkSession`        | `sessionId`, `atMessage`, `retryOf?`                                    | 从稳定消息点分叉，创建产品会话；不自动打开或发送 |
-| `SendToSession`      | `sessionId`, `prompt`, `retryOf?`                                       | 给已有会话提交后续输入，不切换当前会话           |
+| `SendToSession`      | `sessionId`, `prompt`, `reportBack?`, `retryOf?`                        | 给已有会话提交后续输入，不切换当前会话；回合终态回报派发会话（0.16） |
 | `WaitSessions`       | `operations`, `mode`（any / all）, `timeoutMs?`                         | 等待对应执行结束或需要处理；0 表示立即查询       |
 | `InterruptSession`   | `sessionId`, `expectedExecutionId`, `retryOf?`                          | 停止指定执行，不归档、不删除                     |
 | `RenameSession`      | `sessionId`, `title`, `retryOf?`                                        | 修改会话标题                                     |

@@ -202,6 +202,7 @@ describe("ListModels", () => {
     expect(description).toContain("does NOT change the model you are running on");
     expect(description).toContain("[current]");
     expect(description).toContain("$<level>");
+    expect(description).toContain("inherits the current session's model");
   });
 
   it("rejects any input: the catalog is one table and has no knobs", async () => {

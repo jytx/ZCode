@@ -43,9 +43,14 @@ function describeUnsettledRequest(input: unknown, toolCallId: string): string {
   return `This request may already have been admitted. Its identity is requestId=${requestIdentity(input, toolCallId)}: to retry this exact request, pass it as \`retryOf\`. Do not start a new request.`;
 }
 
+/** 工具面 schema 的字段表；不是对象 schema 时为 undefined。 */
+function modelShape(schema: Shape): Record<string, unknown> | undefined {
+  return (modelFacing(schema) as { shape?: Record<string, unknown> }).shape;
+}
+
 /** 该工具是否需要请求身份：工具面有 `retryOf` 的，端口那边就要 `requestId`。 */
 function needsRequestId(schema: Shape): boolean {
-  const shape = (schema as { shape?: Record<string, unknown> }).shape;
+  const shape = modelShape(schema);
   return shape !== undefined && "retryOf" in shape;
 }
 
@@ -62,10 +67,18 @@ const sharedInstructions = [
  */
 const retryInstruction =
   "An inconclusive result needs reconciliation, not a fresh call: take the requestId from that result and pass it as `retryOf`. Otherwise leave `retryOf` out — there is no requestId input to set." as const;
+/**
+ * 规格 0.16：完成回报只存在于 App 变体的 CreateSession 与 SendToSession（工具面收 reportBack）；
+ * 独立 CLI 没有这个字段，也就不能对模型提它——模型可见文案必须与该工具的 schema 一致。
+ */
+const reportBackInstruction =
+  "By default the App reports back to this session when the dispatched turn reaches a terminal state, so you may end your turn instead of waiting. Pass reportBack:false to opt out for this call." as const;
 function instructionsFor(schema: Shape): readonly string[] {
-  return needsRequestId(modelFacing(schema))
-    ? [...sharedInstructions, retryInstruction]
-    : sharedInstructions;
+  const shape = modelShape(schema);
+  const instructions: string[] = [...sharedInstructions];
+  if (shape && "reportBack" in shape) instructions.push(reportBackInstruction);
+  if (needsRequestId(schema)) instructions.push(retryInstruction);
+  return instructions;
 }
 
 type Definition = {

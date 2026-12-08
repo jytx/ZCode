@@ -1,0 +1,261 @@
+{
+  "version": 1,
+  "caseName": "app-control-delegated-session",
+  "spec": "./test/e2e/conversation-session/session-control/app-control-delegated-session.test.ts",
+  "fixtures": [
+    {
+      "id": "sct10-title",
+      "description": "SCT10 标题生成",
+      "metadata": {
+        "kind": "common",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": ["Generate a concise title", "E2E_SCT10"]
+      },
+      "response": {
+        "statusCode": 200,
+        "text": {
+          "text": "{\"title\":\"E2E_SCT10\"}"
+        }
+      }
+    },
+    {
+      "id": "sct10-caller-ready",
+      "description": "SCT10 派发会话第一轮",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": ["E2E_SCT10_CALLER", "E2E_READONLY_TOOL_FILE_CONTENT"],
+        "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "text": {
+          "text": "upstream-e2e-ok"
+        }
+      },
+      "maxMatches": 1
+    },
+    {
+      "id": "sct10-projects",
+      "description": "SCT10 列出项目",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "lastUserMessageIncludes": ["E2E_SCT10_ACTION_PROJECTS:"],
+        "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "toolUse": {
+          "name": "ListProjects",
+          "id": "toolu_sct10_projects",
+          "input": {
+            "query": "ZCodeProject"
+          }
+        }
+      },
+      "maxMatches": 1
+    },
+    {
+      "id": "sct10-projects-returned",
+      "description": "SCT10 列出项目后",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": ["E2E_SCT10_ACTION_PROJECTS:", "toolu_sct10_projects"],
+        "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "text": {
+          "text": "SCT10_PROJECTS_RETURNED"
+        }
+      },
+      "maxMatches": 1
+    },
+    {
+      "id": "sct10-create",
+      "description": "SCT10 派发子会话",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "lastUserMessageIncludes": ["E2E_SCT10_ACTION_CREATE:"],
+        "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "toolUse": {
+          "name": "CreateSession",
+          "id": "toolu_sct10_create",
+          "input": {
+            "project": "{{appControlResult:toolu_sct10_projects.projects.0.project}}",
+            "prompt": "E2E_SCT10_TARGET"
+          }
+        }
+      },
+      "maxMatches": 1
+    },
+    {
+      "id": "sct10-create-returned",
+      "description": "SCT10 派发子会话后（受控流，保持父会话运行态以验证气泡立即可见）",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "controlled-stream",
+        "source": "synthetic",
+        "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，显式流闸门固定父会话仍在运行时的窗口，验证子会话气泡不等回复结束即可见。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": ["E2E_SCT10_ACTION_CREATE:", "toolu_sct10_create"],
+        "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "headers": {
+          "content-type": "text/event-stream; charset=utf-8"
+        },
+        "chunks": [
+          {
+            "offsetMs": 0,
+            "text": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"sct10-create-returned\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-v4-flash\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":80,\"output_tokens\":0}}}\n\n"
+          },
+          {
+            "offsetMs": 0,
+            "text": "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n"
+          },
+          {
+            "offsetMs": 0,
+            "text": "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"SCT10_CREATE_STREAMING \"}}\n\n"
+          },
+          {
+            "offsetMs": 0,
+            "text": "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"SCT10_CREATE_RETURNED\"}}\n\n"
+          },
+          {
+            "offsetMs": 0,
+            "text": "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n"
+          },
+          {
+            "offsetMs": 0,
+            "text": "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":80,\"output_tokens\":16}}\n\n"
+          },
+          {
+            "offsetMs": 0,
+            "text": "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+          }
+        ],
+        "releaseAfterChunks": 3
+      },
+      "maxMatches": 1
+    },
+    {
+      "id": "sct10-target",
+      "description": "SCT10 子会话第一轮（受控流，保持子会话运行态以验证气泡转圈与自动切静态）",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "controlled-stream",
+        "source": "synthetic",
+        "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，显式流闸门固定子会话运行窗口以验证气泡 running 到 idle 的实时切换。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "lastUserMessageIncludes": ["E2E_SCT10_TARGET"],
+        "lastUserMessageExcludes": ["E2E_SCT10_ACTION_"],
+        "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "headers": {
+          "content-type": "text/event-stream; charset=utf-8"
+        },
+        "chunks": [
+          {
+            "offsetMs": 0,
+            "text": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"sct10-target\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-v4-flash\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":80,\"output_tokens\":0}}}\n\n"
+          },
+          {
+            "offsetMs": 0,
+            "text": "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n"
+          },
+          {
+            "offsetMs": 0,
+            "text": "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"SCT10_TARGET_STREAMING \"}}\n\n"
+          },
+          {
+            "offsetMs": 0,
+            "text": "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"SCT10_TARGET_DONE\"}}\n\n"
+          },
+          {
+            "offsetMs": 0,
+            "text": "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n"
+          },
+          {
+            "offsetMs": 0,
+            "text": "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":80,\"output_tokens\":16}}\n\n"
+          },
+          {
+            "offsetMs": 0,
+            "text": "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+          }
+        ],
+        "releaseAfterChunks": 3
+      },
+      "maxMatches": 1
+    },
+    {
+      "id": "sct10-report-received",
+      "description": "SCT10 派发会话收到完成回报",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": ["【子会话回报】"],
+        "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "text": {
+          "text": "SCT10_REPORT_ACKNOWLEDGED"
+        }
+      },
+      "maxMatches": 1
+    }
+  ]
+}

@@ -1163,6 +1163,7 @@ Window Host 网关：查表 → 校验 → 清单声明了档位吗（not-declar
   - 实现（P3a）：判别字段是 `caller`。会话类的 `caller` 可以缺省（缺省即会话类），CLI 与既有构造方不写它；客户端类必须写 `caller: "client"`，没有 `rootSession`。`TrustedContext<R, S>` 只在 S 含 App 范围时包含客户端类，所以 CLI 端口收到的上下文类型仍只有会话类。CLI 侧只把 App 绑定的 `context()` 类型收窄为会话类（`AppSessionTrustedContext`），行为不变。
   - 实现（P3a）：app-control 的 `requireTarget` 只对会话类复验根会话；客户端类的 `createSession` / `sendToSession` 需要 §17.8 的来源，P3c 之前报 `unavailable`。
 - `app-control` 新增 `bindClient`。业务层只知道「可信的非会话客户端」，不知道插件。
+- 派发回报（[会话工具设计 0.16](../../docs/architecture/zcode-app-control-design.md)）是扩展网关之外第二个使用 `bindClient` 的可信组件：`clientId` 为 `delegation-report`，`inputSource` 是被派发的子会话，由 Host 在被派发回合结束时构造。它不经扩展网关，不出现在能力表里，也不占插件的 wait 配额。
 
 ```ts
 interface AppControlClientBinding {
@@ -1558,7 +1559,7 @@ Window Host 会话镜像 ──► onDidChangeInteractions ──► 插件     
     - 两种读法：同一个字符串可以读成一个模型 id（模型 id 只校验非空，可以含 `$`），也可以读成「模型 id + `$<level>`」。切后缀的方法是从第一个 `/` 之后找第一个 `$`，把它后面的部分当作档位。`$` 在开头、紧跟 `/` 或在结尾都不算档位。模型匹配区分大小写，必须唯一，Provider 不能隐藏。
     - 只有一种读法成立时用它。两种都成立时拒绝：例如同一 Provider 既有 `m` 又有 `m$high`，`p/m$high` 既是模型 `m$high`，又是 `m` 的 `high` 档，这时报 `invalid_input` 并说明两种读法。不替调用方选，因为选哪一种，它都会静默拿到另一个模型。
     - 档位：必须是该模型 `reasoningLevel.values` 里的值，发出去的是目录里的拼写。先按目录原文匹配。去掉首尾空白并忽略大小写后只命中一档时才接受。命中多档时报 `invalid_input`，消息列出这几档，要求按目录原文填写。目录里列出的档位都可以选，包括 `disabled`、`none` 这类关闭思考的档位，与 `subagent_model` 同一规则。档位不在目录里时报 `invalid_input`，消息列出这个模型的全部档位。
-    - 不带档位时仍取该模型最高档，不给 `model` 时仍用偏好选择。这两个行为不变。
+    - 不带档位时仍取该模型最高档；客户端类调用方不给 `model` 时仍用偏好选择。会话类调用方不给 `model` 时优先继承当前派发会话的模型与思考档位（不可用时回落偏好选择，见[会话工具设计 0.16](../architecture/zcode-app-control-design.md)）。
     - 空白：`model` 沿用通用标识符规则，首尾不能有空白。工具面先校验并拒绝，例如 `p/m$low `。字段内部的空白不拦，例如 `p/m$ low`，解析器在比较档位时去掉。
     - 适用范围：只在 App owner 生效。独立 CLI 位置的 `CreateSession` 不解析档位后缀，见 [后续 Issue](../issues/session-control-model-reference/01-cli-create-session-reasoning-level.md)。所以只有 App 变体的 `model` 字段说明写了 `$<level>`，两种位置共用的 `modelSchema` 说明不变。
     - 失败边界：App 侧解析失败发生在 `command()` 之前，不产生会话、命令和回执。此前的 `prepareCreation` 对已有根目录的项目只读；对没有根目录的项目已经建好根目录，这是它原有的一次性行为。命令发出后，CLI 应用配置失败只打一条 warn（`v4 createSession config apply failed`），会话仍会创建并发出首条输入。因此 `creation: "created"` 不能证明档位已生效。

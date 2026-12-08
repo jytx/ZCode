@@ -16,6 +16,8 @@ export interface TaskListRowActivity {
   pendingInteractions?: PendingInteractionSummary;
   /** 侧栏工作流运行行的数据；无 run 时缺席。 */
   workflowActivity?: SessionWorkflowActivity;
+  /** 最新助手回复的一行预览（来自 sessions-index，供子会话气泡展示）。 */
+  lastAssistantPreview?: string;
 }
 
 export type TaskListMetaWithActivity = ZCodeTaskMeta & {

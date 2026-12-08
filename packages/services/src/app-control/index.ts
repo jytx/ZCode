@@ -22,6 +22,14 @@ import {
 import { zcodeProtocolErrorCodes } from "@zcode/shared";
 import { ZCODE_AGENT_RUNTIME_UNAVAILABLE_CODE } from "#src/zcode-agent/zcodeAgent.js";
 import { observeAppOperation, readAppLiveSummary } from "#src/app-control/observation.js";
+import {
+  createAppDelegationTracker,
+  DELEGATION_REPORT_CLIENT_ID,
+} from "#src/app-control/delegation.js";
+import {
+  markDelegationObserved,
+  withAppDelegationTracking,
+} from "#src/app-control/delegation/tracking.js";
 export type {
   AppControlBinding,
   AppControlCallerConnection,
@@ -136,7 +144,31 @@ export function createAppControlService(deps: AppControlServiceDependencies): Ap
     ...(task.updatedAt ? { updatedAt: new Date(task.updatedAt).toISOString() } : {}),
   });
   const discovery = createAppDiscoveryPorts(summary);
-  const control = createAppSessionControl({
+  // 派发回报（规格 0.16）：登记表只在 Host 进程内存。回报以客户端类调用方经同一个 facade 的
+  // sendToSession 投递——授权范围、输出复验与 CommandInbox 幂等全部沿用，不经过模型工具。
+  const delegation = createAppDelegationTracker({
+    sourceServerId: deps.sourceServerId,
+    agent: deps.agent,
+    projects: deps.projects,
+    deliver: async (report, dispatcherSessionId) => {
+      const context = await service.bindClient({
+        kind: "client",
+        clientId: DELEGATION_REPORT_CLIENT_ID,
+        connectionId: `${DELEGATION_REPORT_CLIENT_ID}:${deps.sourceServerId}`,
+        sourceServerId: deps.sourceServerId,
+        inputSource: { kind: "session", sessionId: report.sourceSessionId },
+        signal: new AbortController().signal,
+        // 回报由 Host 自己发起：没有可撤销的授权，也没有可换的代际，生命周期就是 Host 进程。
+        assertCurrent: () => undefined,
+      });
+      await control.sendToSession(context, {
+        sessionId: dispatcherSessionId,
+        prompt: report.prompt,
+        requestId: report.requestId,
+      });
+    },
+  });
+  const sessionControl = createAppSessionControl({
     access: {
       async authorize(context, request) {
         const binding = getAppControlBinding(context);
@@ -279,11 +311,15 @@ export function createAppControlService(deps: AppControlServiceDependencies): Ap
     observations: {
       async open(context, operation, signal, grant) {
         await requireTarget(context, operation.session, grant);
-        return observeAppOperation(
-          deps.agent,
-          operation,
-          signal,
-          getAppControlBinding(context).connectionId,
+        return markDelegationObserved(
+          context,
+          await observeAppOperation(
+            deps.agent,
+            operation,
+            signal,
+            getAppControlBinding(context).connectionId,
+          ),
+          delegation,
         );
       },
     },
@@ -302,7 +338,9 @@ export function createAppControlService(deps: AppControlServiceDependencies): Ap
       },
     },
   });
-  return {
+  // 回报登记挂在 facade 外层：回执通过核心的输出复验之后才登记（规格 0.16）。
+  const control = withAppDelegationTracking(sessionControl, delegation);
+  const service: AppControlService = {
     control,
     async bind(binding) {
       binding.assertCurrent();
@@ -363,4 +401,6 @@ export function createAppControlService(deps: AppControlServiceDependencies): Ap
       } as BoundAppContext;
     },
   };
+  // tracker 的投递闭包在创建时引用 service 与 control（都在它之后声明）：它只在终态到达后才被调用。
+  return service;
 }

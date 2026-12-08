@@ -40,7 +40,7 @@ const LIST_MODELS_DESCRIPTION = [
   "",
   "- Each row's `id` (`providerId/modelId`) pastes verbatim into the `model` field of CreateSession, or the `subagent_model` field of CreateWorkflow or AmendWorkflow. Append `$<level>` to pick a reasoning level from that row's `reasoningLevels`.",
   "- This tool does NOT change the model you are running on, and no tool changes an existing session's model. It only picks the model for a session or a workflow subagent you are about to create.",
-  "- The model the session is on right now is marked `[current]`. Omitting the field uses the configured default, which is not necessarily that one.",
+  "- The model the session is on right now is marked `[current]`. Omitting `model` on App CreateSession or `subagent_model` on CreateWorkflow/AmendWorkflow inherits the current session's model (falling back to the configured default if unavailable); standalone CLI CreateSession uses the configured default.",
   "- A row marked `disabled` cannot be used (no API key, disabled by policy). Resolve that with the user rather than picking around it silently.",
 ].join("\n");
 

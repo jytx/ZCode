@@ -95,7 +95,7 @@ import { resolveWorkflowRunOpenToolCallId } from "@/v4/workflowRunCardJoin.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { requestTaskNavigation } from "@/store/zcodeSessionStoreNavigation.js";
 import { useOptionalProjectDirectory } from "@/project-sidebar/ProjectDirectoryProvider.js";
-import type { ProjectTask } from "@/project-sidebar/contract.js";
+import { findProjectTaskById } from "@/project-sidebar/view.js";
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import { reportAppTelemetryEvent } from "@/lib/appTelemetry.js";
 import { runUserAction, runUserActionAsync } from "@/lib/userActionTelemetry.js";
@@ -178,19 +178,6 @@ const ArtifactRowView = memo(function ArtifactRowView({ row }: { row: ArtifactRo
 
 type SessionSource = Extract<ConversationInputSource, { kind: "session" }>;
 
-// 目录树的 tasks 是数组，而来源只有 sessionId。每个提示每次渲染都遍历一遍会随任务规模线性变差，
-// 所以按数组引用缓存一份反查表：stabilizeProjectTree 只在内容真变化时换引用，缓存因此自动失效。
-const taskByIdCache = new WeakMap<object, Map<string, ProjectTask>>();
-function findTaskById(tasks: readonly ProjectTask[], taskId: string): ProjectTask | undefined {
-  let index = taskByIdCache.get(tasks);
-  if (!index) {
-    index = new Map<string, ProjectTask>();
-    for (const task of tasks) if (!index.has(task.taskId)) index.set(task.taskId, task);
-    taskByIdCache.set(tasks, index);
-  }
-  return index.get(taskId);
-}
-
 /**
  * 跨会话发送的来源提示（规格 0.13）。
  *
@@ -208,7 +195,7 @@ function findTaskById(tasks: readonly ProjectTask[], taskId: string): ProjectTas
 const SessionSourceHint = memo(function SessionSourceHint({ source }: { source: SessionSource }) {
   const { intl } = useZCodeIntl();
   const directory = useOptionalProjectDirectory();
-  const task = directory ? findTaskById(directory.tree.tasks, source.sessionId) : undefined;
+  const task = directory ? findProjectTaskById(directory.tree.tasks, source.sessionId) : undefined;
   const workspacePath = task?.workspacePath;
   const workspaceIdentity = task?.workspaceIdentity;
   const handleOpen = useCallback(() => {

@@ -59,6 +59,26 @@ export type {
   AppSessionControlDependencies,
 } from "#session-control/contract/app";
 
+// 派发回报的纯判定（规格 0.16）：App owner（Host 的 app-control）经这个公开入口取用，核心只做判定。
+export {
+  DELEGATION_EXCERPT_MAX_LENGTH,
+  DELEGATION_MERGE_MAX_ITEMS,
+  buildDelegationReport,
+  delegationOperationKey,
+  delegationRetryDelayMs,
+  isDelegationDispatcherBusy,
+  isDelegationTerminal,
+  resolveDelegationObservationOutcome,
+  selectDelegationReports,
+  truncateDelegationExcerpt,
+  type DelegationObservationOutcome,
+  type DelegationOperation,
+  type DelegationReport,
+  type DelegationReportItem,
+  type DelegationReportStatus,
+  type DelegationTerminalStatus,
+} from "#session-control/application/common/delegation";
+
 function assertSearchScope(search: AppSearchScope, grants: readonly AccessGrant<AppScope>[]): void {
   // legacy 来源可能没有可授予的项目范围；不可用来源仅作诊断，不能据此放行范围或列表行。
   if (search.scopes.some((scope) => !grants.some((grant) => scopeAllows(grant.scope, scope))))

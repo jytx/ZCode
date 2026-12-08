@@ -4,7 +4,7 @@ import {
   validateModelSelectionOptions,
   type ModelSelectionView,
 } from "@zcode/provider";
-import { ZCODE_MODEL_REASONING_SEPARATOR } from "@zcode/shared";
+import { ZCODE_MODEL_REASONING_SEPARATOR, type ModelSelection } from "@zcode/shared";
 import {
   SessionControlError,
   type AccessGrant,
@@ -125,16 +125,66 @@ export async function resolveAppForkBoundary(
 }
 
 /**
+ * 从派发会话当前快照的 config 中提取有效模型选择（规格 0.16）。
+ *
+ * 优先读取持久化的 modelSelection，缺失字段再补 runtime 有效投影（provider/model/thought）；
+ * 任一身份缺失时返回 undefined，交由上层回落到全局偏好。
+ */
+function extractSessionModelSelection(
+  config: ConversationSnapshot["config"],
+): ModelSelection | undefined {
+  const providerId = (config.modelSelection?.providerId ?? config.provider).trim();
+  const modelId = (config.modelSelection?.modelId ?? config.model).trim();
+  if (!providerId || !modelId) return undefined;
+  const reasoningLevel = (config.modelSelection?.options?.reasoningLevel ?? config.thought).trim();
+  return reasoningLevel
+    ? { providerId, modelId, options: { reasoningLevel } }
+    : { providerId, modelId };
+}
+
+/**
+ * 省略 model 时的默认模型选择（规格 0.16）：
+ * - 会话类调用方传入派发会话当前的有效模型；若其 Provider 未隐藏且模型仍在目录中，
+ *   则直接沿用原选择（思考档位缺失或已失效时补同模型最高档）；
+ * - 客户端类调用方无派发会话，或父会话模型已不可用时，回落到 Host 偏好选择。
+ */
+function resolveDefaultModelSelection(
+  view: ModelSelectionView,
+  inherited: ModelSelection | undefined,
+): ModelSelection | undefined {
+  if (inherited) {
+    const provider = view.providers.find((item) => item.providerId === inherited.providerId);
+    const resolved =
+      provider && provider.config.visibility !== "hidden"
+        ? provider.models.find((item) => item.modelId === inherited.modelId)
+        : undefined;
+    if (resolved) {
+      if (validateModelSelectionOptions(resolved, inherited).ok) return inherited;
+      const completed = completeNewModelSelection(view, {
+        providerId: inherited.providerId,
+        modelId: inherited.modelId,
+      });
+      if (completed && validateModelSelectionOptions(resolved, completed).ok) return completed;
+    }
+  }
+  return view.preferredSelection;
+}
+
+/**
  * 把 `modelId` 或 `providerId/modelId` 解析成完整选择，两者都可以用 `$<level>` 指定推理档位
  * （createSession 与客户端的 sendToSession 共用，§18.1 H10）。
- * 没给 model 时用偏好选择。必须唯一匹配、provider 不能隐藏、选项合法，否则不发命令。
+ * 没给 model 时优先继承传入的派发会话模型，不可用或未传时回落偏好选择。
+ * 必须唯一匹配、provider 不能隐藏、选项合法，否则不发命令。
  */
 async function resolveModelSelection(
   models: AppControlServiceDependencies["models"],
   model: string | undefined,
+  inheritedSelection: ModelSelection | undefined,
 ) {
   const view = await models.getView();
-  let selection = view.preferredSelection;
+  let selection = model
+    ? view.preferredSelection
+    : resolveDefaultModelSelection(view, inheritedSelection);
   if (model) {
     // Bug 根因：这里原先拿整个字符串匹配模型 id，ListModels 说明里的 `$<level>` 后缀因此匹配不上，
     // 调用方只能去掉后缀，于是永远拿到最高档。
@@ -335,6 +385,23 @@ export function createAppExecutionPorts(
     getAppControlBinding(context);
     return source;
   }
+  /**
+   * 读取派发会话（会话类调用方）当前正在使用的模型选择（规格 0.16）。
+   * 仅当 CreateSession 省略 model 且调用方为会话类时读取；非取消异常回落 undefined，
+   * 不因读取父会话配置失败而阻断创建。
+   */
+  async function readCallerModelSelection(
+    context: AppTrustedContext,
+  ): Promise<ModelSelection | undefined> {
+    if (context.caller !== "session") return undefined;
+    try {
+      const snapshot = await readFacts(context, context.rootSession);
+      return extractSessionModelSelection(snapshot.config);
+    } catch (error) {
+      if (context.signal?.aborted) throw error;
+      return undefined;
+    }
+  }
   /** 派发前的最后复验：会话类复验根会话（既有规则）；客户端类没有根会话，复验授权 fence 与连接代际。 */
   async function assertDispatchable(context: AppTrustedContext, grant: AccessGrant<AppScope>) {
     if (context.caller === "client") {
@@ -387,14 +454,25 @@ export function createAppExecutionPorts(
       // 进入 facade 前检查；会话类的工具面没有这个字段，端口上收到即拒绝。
       if (input.mode && context.caller !== "client")
         throw new SessionControlError("invalid_input", "Only client callers can choose a mode");
+      const inheritedModelSelection = input.model
+        ? undefined
+        : await readCallerModelSelection(context);
       const submission = {
-        modelSelection: await resolveModelSelection(deps.models, input.model),
+        modelSelection: await resolveModelSelection(
+          deps.models,
+          input.model,
+          inheritedModelSelection,
+        ),
         mode: input.mode ?? ("build" as const),
         planEnabled: false,
       };
-      // 客户端类（扩展）的首条输入带它的来源（§17.8）；会话类沿用原行为。
+      // 首条输入带来源（§17.8）：客户端类取绑定上的来源；会话类固定为调用方会话（规格 0.16），
+      // 与 sendToSession 同一做法——子会话首条气泡显示「来自会话 X」，可点击跳回派发会话。
+      // 会话类的来源身份取上下文里的根会话；派发前的 assertDispatchable 会复验它仍是本 Host 的真实任务。
       const source =
-        context.caller === "client" ? await clientInputSource(context, directories) : undefined;
+        context.caller === "client"
+          ? await clientInputSource(context, directories)
+          : { kind: "session" as const, sessionId: context.rootSession.sessionId };
       const request = envelope(context, input.requestId, null, "createSession", {
         workspaceId: directories.workspaceIdentity?.trim() || directories.workspacePath,
         config: submission,
@@ -480,7 +558,7 @@ export function createAppExecutionPorts(
         ? { kind: "session" as const, sessionId: caller.taskId }
         : await clientInputSource(context, task);
       const modelSelection = input.model
-        ? await resolveModelSelection(deps.models, input.model)
+        ? await resolveModelSelection(deps.models, input.model, undefined)
         : undefined;
       const request = envelope(context, input.requestId, task.taskId, "sendText", {
         text: input.prompt,

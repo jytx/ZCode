@@ -14,7 +14,7 @@ CLI 内部形状在 `packages/contracts/src/interfaces/session.port.ts`（`TurnI
 | ----------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `pluginUi`  | `pluginId`、`toolCallId`                    | 插件 UI 经 `ui/message` 代用户发送                                                                                 |
 | `genUi`     | `path`、`title?`                            | 交互视图代用户发送                                                                                                 |
-| `session`   | `sessionId`、`title?`（`title` 只读旧数据） | App Host：模型跨会话发送时由 app-control 注入调用方会话                                                            |
+| `session`   | `sessionId`、`title?`（`title` 只读旧数据） | App Host：模型跨会话发送，或模型创建会话（`createSession.firstInput`）时，由 app-control 注入调用方会话                                                            |
 | `extension` | `pluginId`                                  | App Host：扩展网关代插件发送（[扩展宿主 §17.8](../../../../../docs/plugins/extension-host.md#178-可见标识与审计)） |
 
 - 每种都是 strict 对象：多一个字段或缺一个必填字段，整条命令按 `proto.invalidPayload` 拒绝。

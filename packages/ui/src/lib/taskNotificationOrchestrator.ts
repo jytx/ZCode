@@ -167,3 +167,82 @@ export function collectPendingInteractionNotificationPayloads(params: {
       return payload ? [payload] : [];
     });
 }
+
+/** 会话索引里代表一次阻塞请求的最小事实：种类、可点的请求身份与轻量工具名。 */
+interface SessionAttention {
+  kind: "permission" | "userInput";
+  requestId?: string;
+  toolName?: string;
+}
+
+/**
+ * 索引只带计数与一个代表交互（快照顺序里第一个 permission / userInput / pluginInstall），
+ * 和用户点进去后弹窗先显示的是同一个。workspaceHookReview 不计入索引，不会到这里。
+ */
+function sessionAttentionOf(session: SessionSummary): SessionAttention | null {
+  if (session.pendingInteraction) {
+    const { interactionId, kind, toolName } = session.pendingInteraction;
+    return {
+      kind,
+      ...(interactionId ? { requestId: interactionId } : {}),
+      ...(toolName ? { toolName } : {}),
+    };
+  }
+  const summary = session.pendingInteractionSummary;
+  if (!summary || summary.permissionCount + summary.userInputCount === 0) return null;
+  return { kind: summary.userInputCount > 0 ? "userInput" : "permission" };
+}
+
+function indexPendingPayloadForSession(
+  session: SessionSummary,
+  attention: SessionAttention,
+  formatMessage: FormatMessage,
+): TaskNotificationPayload {
+  const base = {
+    taskId: session.sessionId,
+    ...(attention.requestId ? { requestId: attention.requestId } : {}),
+  };
+  if (attention.kind === "permission")
+    return {
+      ...base,
+      status: "permission_request",
+      title: formatMessage({ id: "notification.permissionRequired" }),
+      // 索引不带权限摘要或问题原文，正文只能落到任务标题；详情点进会话后由弹窗承接。
+      body: taskTitleBody(session.title, "notification.permissionRequired", formatMessage),
+    };
+  if (attention.toolName === "ExitPlanMode")
+    return {
+      ...base,
+      status: "elicitation_request",
+      title: formatMessage({ id: "notification.planApprovalRequired" }),
+      body: formatMessage({ id: "notification.planApprovalBody" }),
+    };
+  return {
+    ...base,
+    status: "elicitation_request",
+    title: formatMessage({ id: "notification.inputRequired" }),
+    body: taskTitleBody(session.title, "notification.inputRequired", formatMessage),
+  };
+}
+
+/**
+ * 后台会话的阻塞请求：只看「从无到有」这条边沿。已打开的会话由会话快照那条链路负责（带权限摘要
+ * 或问题原文），调用方用 isCoveredBySnapshot 把它们排除在外，两条链路不会对同一个请求各发一次。
+ */
+export function collectPendingInteractionTaskNotificationPayloads(params: {
+  previousBySessionId: ReadonlyMap<string, SessionSummary>;
+  sessions: readonly SessionSummary[];
+  isCoveredBySnapshot: (sessionId: string) => boolean;
+  formatMessage: FormatMessage;
+}): TaskNotificationPayload[] {
+  const payloads: TaskNotificationPayload[] = [];
+  for (const session of params.sessions) {
+    const attention = sessionAttentionOf(session);
+    const previous = params.previousBySessionId.get(session.sessionId);
+    // 首次出现的会话只作基线：启动、重连或新出现的会话不补发存量的阻塞请求。
+    if (!attention || !previous || sessionAttentionOf(previous)) continue;
+    if (params.isCoveredBySnapshot(session.sessionId)) continue;
+    payloads.push(indexPendingPayloadForSession(session, attention, params.formatMessage));
+  }
+  return payloads;
+}

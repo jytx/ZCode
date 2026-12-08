@@ -84,6 +84,8 @@ export const windowHostControllerTaskActivitySchema = z
     pendingInteractions: pendingInteractionSummarySchema.optional(),
     // 侧栏工作流运行行；无 run 时缺席。
     workflowActivity: sessionWorkflowActivitySchema.optional(),
+    // 最新助手回复的一行预览（来自 sessions-index，供子会话气泡展示）。
+    lastAssistantPreview: z.string().optional(),
   })
   .strict();
 export type WindowHostControllerTaskActivity = z.infer<

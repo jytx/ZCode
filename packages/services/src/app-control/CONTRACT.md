@@ -6,7 +6,7 @@ App 工具通过专用 appControl 反向 RPC 调用纯核心。Host 从活跃 CL
 
 两个列表返回 `searchScope: { scopes, unavailableSources }`：前者是实际成功查询范围，后者只含稳定来源 ID 与安全原因码。来源失败不能静默当作无会话；默认查询涵盖当前可发现范围，显式 project/workspace 仅收窄，workspace 仍只列未归类行。标题 query 为大小写归一的子串匹配，不查正文。跨操作范围的会话 `availableActions=[]`；发现结果不会扩大正文、执行、组织或导航权限。
 
-Project/Task/Controller 是项目与组织态 owner；CLI 是标题、正文和执行 owner。执行只调用已有 V4 命令准入，不直接写 CLI 数据库，不新增输入队列。新建明确使用普通 build 权限，不继承调用会话 bypass。create 的首条输入必须带完整、经 Provider View 验证的模型配置；Provider 最终门禁继续属于 Agent service。
+Project/Task/Controller 是项目与组织态 owner；CLI 是标题、正文和执行 owner。执行只调用已有 V4 命令准入，不直接写 CLI 数据库，不新增输入队列。新建明确使用普通 build 权限，不继承调用会话 bypass。create 的首条输入必须带完整、经 Provider View 验证的模型配置；会话类调用方省略 `model` 时优先继承派发会话当前快照里的有效模型与思考档位（不可用时回落 `preferredSelection`），客户端类调用方省略 `model` 仍取 `preferredSelection`；Provider 最终门禁继续属于 Agent service。
 
 读取元信息不启动运行时、不导航、不标已读；summary 只用 existing-only session/read 与 session/events 读取活跃轮及其真实 foregroundExecutionId，无证据时不暴露 interrupt 动作。正文调用 session/messages 只读接口。wait 只根据同 sourceCommandId 的 turnHeader、queue 与 activeWorks 事实判断，使用独立连接订阅，不替换桌面 continuous 或手机 replayable 订阅。订阅先挂 listener 缓冲，再消费 ACK 指定代际的首帧和连续增量；断连、epoch 变化、缺口或取消释放订阅，不停止任务。
 
@@ -21,3 +21,7 @@ Host dispatch 授权点为最后一次读取同一项目树快照、核对 calle
 调用方分两类（`docs/plugins/extension-host.md` §17.2）。`bind` 为模型工具构造会话类上下文（`caller: "session"`，带根会话）；`requireTarget` 只对会话类复验根会话仍是本 Host 的真实任务，客户端类只核对连接代际与 fence。客户端类的 create/send 需要它自己的来源标识（§17.8），在支持之前报 `unavailable`，不退化成不标来源。
 
 `bindClient`（§17.2）为 Host 进程内的可信非会话客户端构造客户端类上下文：callerId 是 `<sourceServerId>:client:<clientId>`（clientId 跨连接代际不变，是幂等键的一部分），fence 是 `connectionId`，范围与会话类相同（写只到本 Host，发现仍经 `bindAppDiscoverySources`）。每次端口调用都经 binding 的 `assertCurrent`（代际、释放与授权由构造方判断）。发现端口与导航端口只依赖两类共有的连接事实 `AppControlCallerConnection`。`AppControlService` 由 `createLocalServices` 的 `onAppControlServiceCreated` 回调交给进程内的扩展网关，不注册进 ServiceCollection，不出现在 RPC 上。
+
+派发回报（[会话工具设计 0.16](../../../docs/architecture/zcode-app-control-design.md)）由 `delegation.ts` 承担：会话类调用方的 `createSession` / `sendToSession` 回执通过输出复验后登记，`observeAppOperation` 订阅被派发回合，终态后以客户端类调用方（`clientId` 为 `delegation-report`，来源为子会话）调用同一 facade 的 `sendToSession` 送回派发会话。登记表只存在于 Host 进程内存，Host 退出即丢弃，不落盘、不补发。去重事实来自本模块的 `observations.open`：wait 的状态流出现终态即给对应登记打标，派发会话已经知道的结果不再投递。投递一律推迟到派发会话回合结束之后，所以终态那一帧被 wait 和回报两个订阅以任意顺序收到都不会重复。回报本身不是模型派发的操作，不登记新的观察。终态判定、投递裁决与正文构造是 `@zcode/session-control` 里的纯函数，本模块不做判定。
+
+职责按文件拆开，依赖方向单一：`delegation.ts` 是登记表的唯一所有者；`delegation/contract.ts` 只放共用类型（登记条目、回执、tracker 接口），入口文件与三个子文件都只依赖它，彼此不互相引用；`delegation/observation.ts` 是三个只读观察原语（被派发回合的终态、派发会话是否空闲、子会话最后回复的节选），各有观察窗口上限；`delegation/delivery.ts` 负责等派发会话空闲、裁决、合并与送出；`delegation/tracking.ts` 是 facade 上的两个拦截点（登记与打标），不改 facade 的输入、输出与顺序。

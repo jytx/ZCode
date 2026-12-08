@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "caseName": "app-control-delegated-session",
+  "spec": "./test/e2e/conversation-session/session-control/app-control-delegated-session.test.ts",
+  "providerFixtures": [
+    "./test/e2e/fixtures/upstream/common.json",
+    "./test/e2e/fixtures/upstream/conversation-session/app-control-delegated-session.json"
+  ],
+  "fileFixtures": [],
+  "requests": [
+    {
+      "id": "sct10-title",
+      "kind": "common",
+      "timingPolicy": "fast-text",
+      "source": "synthetic",
+      "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+    },
+    {
+      "id": "sct10-caller-ready",
+      "kind": "main",
+      "timingPolicy": "fast-text",
+      "source": "synthetic",
+      "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+    },
+    {
+      "id": "sct10-projects",
+      "kind": "main",
+      "timingPolicy": "fast-text",
+      "source": "synthetic",
+      "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+    },
+    {
+      "id": "sct10-projects-returned",
+      "kind": "main",
+      "timingPolicy": "fast-text",
+      "source": "synthetic",
+      "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+    },
+    {
+      "id": "sct10-create",
+      "kind": "main",
+      "timingPolicy": "fast-text",
+      "source": "synthetic",
+      "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+    },
+    {
+      "id": "sct10-create-returned",
+      "kind": "main",
+      "timingPolicy": "controlled-stream",
+      "source": "synthetic",
+      "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，显式流闸门固定父会话仍在运行时的窗口，验证子会话气泡不等回复结束即可见。"
+    },
+    {
+      "id": "sct10-target",
+      "kind": "main",
+      "timingPolicy": "controlled-stream",
+      "source": "synthetic",
+      "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，显式流闸门固定子会话运行窗口以验证气泡 running 到 idle 的实时切换。"
+    },
+    {
+      "id": "sct10-report-received",
+      "kind": "main",
+      "timingPolicy": "fast-text",
+      "source": "synthetic",
+      "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+    }
+  ]
+}

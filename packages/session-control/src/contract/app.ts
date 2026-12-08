@@ -64,9 +64,21 @@ export const appClientSessionModeSchema = z.enum(["build", "guarded", "yolo"]);
 export type AppClientSessionMode = z.infer<typeof appClientSessionModeSchema>;
 // `$<level>` 只由 App owner 解析（docs/plugins/extension-host.md §18.1 H10）。CLI 位置不支持，
 // 所以只在 App 变体上覆盖说明，两种位置共用的 modelSchema 保持中性。
+// 规格 0.16：会话类调用方省略 model 时优先沿用派发会话当前模型与思考档位，不可用时回落默认配置；
+// 客户端类调用方无当前会话，仍使用配置的默认模型。
 const appModelSchema = modelSchema.describe(
-  "A model id from ListModels, either `modelId` or `providerId/modelId`. It must match exactly one configured model. Append `$<level>` to use one of that row's `reasoningLevels`; without the suffix the model's highest level is used. Omit the field to use the configured default.",
+  "A model id from ListModels, either `modelId` or `providerId/modelId`. It must match exactly one configured model. Append `$<level>` to use one of that row's `reasoningLevels`; without the suffix the model's highest level is used. Omit the field to inherit the current session's model (falling back to the configured default when unavailable or called from a client).",
 );
+// 规格 0.16：reportBack 由 App owner 消费，不进命令负载，也不参与请求身份。只对会话类调用方生效
+// （缺省为开，传 false 关闭单次）；客户端类忽略。端口与工具面都带，模型可见；CLI 变体不含。
+const reportBackShape = {
+  reportBack: z
+    .boolean()
+    .optional()
+    .describe(
+      "Default true. When the dispatched turn reaches a terminal state, the App sends a short report back to this session as a new input. Pass false to opt out for this call.",
+    ),
+};
 export const appCreateSessionInputSchema = withRequestIdentity(
   {
     project: appProjectRefSchema.describe(
@@ -75,6 +87,7 @@ export const appCreateSessionInputSchema = withRequestIdentity(
     prompt: promptSchema,
     model: appModelSchema.optional(),
     requestId: requestIdSchema,
+    ...reportBackShape,
   },
   // mode 只给客户端（扩展，docs/plugins/extension-host.md §17.12）：只进端口，不进工具面；会话类带它由 App owner 拒绝。
   { mode: appClientSessionModeSchema.optional() },
@@ -86,7 +99,7 @@ export const appForkSessionInputSchema = withSessionTarget(appSessionRefSchema, 
 // model 只给客户端类调用方（扩展，§18.1 H10）：只进端口，不进工具面；会话类带它由 App owner 拒绝。
 export const appSendToSessionInputSchema = withSessionTarget(
   appSessionRefSchema,
-  { prompt: promptSchema, requestId: requestIdSchema },
+  { prompt: promptSchema, requestId: requestIdSchema, ...reportBackShape },
   { model: appModelSchema.optional() },
 );
 export const appInterruptSessionInputSchema = withSessionTarget(appSessionRefSchema, {

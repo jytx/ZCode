@@ -119,6 +119,29 @@ export function projectHasUnread(
   );
 }
 
+// 目录树的 tasks 是数组，而调用方只持有 sessionId。每个提示每次渲染都遍历一遍会随任务规模线性变差，
+// 所以按数组引用缓存一份反查表：stabilizeProjectTree 只在内容真变化时才换引用，缓存因此自动失效。
+const taskByIdCache = new WeakMap<object, Map<string, ProjectTask>>();
+
+/**
+ * 按会话 ID 从目录树反查任务行。
+ *
+ * 跨会话发送的来源提示与子会话气泡都用它把持久化载荷里的 sessionId 解析成当前标题与跳转地址，
+ * 不另起一份任务索引。解析不到（已删除、嵌入 pane 没有目录 owner）时由调用方回落，不在这里猜路径。
+ */
+export function findProjectTaskById(
+  tasks: readonly ProjectTask[],
+  taskId: string,
+): ProjectTask | undefined {
+  let index = taskByIdCache.get(tasks);
+  if (!index) {
+    index = new Map<string, ProjectTask>();
+    for (const task of tasks) if (!index.has(task.taskId)) index.set(task.taskId, task);
+    taskByIdCache.set(tasks, index);
+  }
+  return index.get(taskId);
+}
+
 /**
  * 任务栏/Dock 角标的未读计数：与侧栏蓝点同源（host readTree 的权威树），
  * 过滤条件与 projectHasUnread 一致（非归档 + 有 unreadAt），按 host+workspace+task 去重。

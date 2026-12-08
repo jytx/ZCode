@@ -6,6 +6,7 @@ import type { IntlInstance } from "@/i18n/index.js";
 import { logger } from "@/logger.js";
 import {
   collectPendingInteractionNotificationPayloads,
+  collectPendingInteractionTaskNotificationPayloads,
   collectTerminalTaskNotificationPayloads,
 } from "@/lib/taskNotificationOrchestrator.js";
 import {
@@ -17,6 +18,27 @@ import type { SessionsIndexStoreStatus } from "@/v4/sessionsIndexStore.js";
 
 type FormatMessage = IntlInstance["formatMessage"];
 type TaskNotificationPlatform = Pick<IPlatformService, "showTaskNotification">;
+
+/**
+ * 已挂载会话快照通知链路的会话 → 挂载数。同一个阻塞请求有两条通知链路：已打开会话的快照
+ * （带权限摘要或问题原文）与工作区会话索引（覆盖没打开的后台会话）。索引链路跳过这里登记的会话，
+ * 按构造保证一次请求只通知一次——不依赖平台层的去重窗口（Web 端没有去重）。
+ */
+const snapshotCoveredSessions = new Map<string, number>();
+
+function acquireSnapshotCoverage(sessionId: string): () => void {
+  snapshotCoveredSessions.set(sessionId, (snapshotCoveredSessions.get(sessionId) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const count = (snapshotCoveredSessions.get(sessionId) ?? 0) - 1;
+    if (count > 0) snapshotCoveredSessions.set(sessionId, count);
+    else snapshotCoveredSessions.delete(sessionId);
+  };
+}
+
+const isCoveredBySnapshot = (sessionId: string): boolean => snapshotCoveredSessions.has(sessionId);
 
 interface WorkspaceTerminalTaskNotificationsParams {
   workspacePath: string;
@@ -179,16 +201,37 @@ export function useWorkspaceTerminalTaskNotifications({
       return;
     }
 
-    const payloads = collectTerminalTaskNotificationPayloads({
-      previousBySessionId,
-      sessions: indexState.sessions,
-      formatMessage,
-    });
+    const payloads = [
+      ...collectTerminalTaskNotificationPayloads({
+        previousBySessionId,
+        sessions: indexState.sessions,
+        formatMessage,
+      }),
+      // 没打开的后台会话等审批或等回答：同一个索引事实上的「从无到有」边沿。
+      ...collectPendingInteractionTaskNotificationPayloads({
+        previousBySessionId,
+        sessions: indexState.sessions,
+        isCoveredBySnapshot,
+        formatMessage,
+      }),
+    ];
     for (const payload of payloads) {
       showTaskNotification(platform, payload);
     }
     previousBySessionIdRef.current = nextBySessionId;
   }, [enabled, formatMessage, indexState, platform, signature]);
+}
+
+/**
+ * 快照链路挂载期间登记会话：索引链路据此把已打开的会话让给信息更全的这条链路。
+ * 登记范围与下面发通知的条件一致（开关打开且有快照），否则关着开关的快照链路会白占会话。
+ */
+function useSnapshotCoverage(snapshot: ConversationSnapshot | null, enabled: boolean): void {
+  const sessionId = snapshot?.sessionId;
+  useEffect(() => {
+    if (!enabled || !sessionId) return;
+    return acquireSnapshotCoverage(sessionId);
+  }, [enabled, sessionId]);
 }
 
 /**
@@ -204,6 +247,7 @@ export function usePendingInteractionTaskNotifications({
   formatMessage,
 }: PendingInteractionTaskNotificationsParams): void {
   const seenRef = useRef<{ sessionId: string; seenRequestIds: Set<string> } | null>(null);
+  useSnapshotCoverage(snapshot, enabled);
 
   useEffect(() => {
     if (!enabled || !snapshot) {

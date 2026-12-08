@@ -13,6 +13,7 @@ import {
 } from "@/v4/conversationRowContext.js";
 import type { AssistantWorkRow } from "@/v4/conversationTurnRenderUnits.js";
 import { toolCallRowToLegacyNode } from "@/v4/toolCallRowAdapter.js";
+import { isDelegatedSessionToolName } from "@/project-sidebar/delegated-session/cards.js";
 
 export type ConversationAssistantWorkRenderItem =
   | { kind: "row"; key: string; row: AssistantWorkRow }
@@ -153,7 +154,9 @@ function resolveAssistantSummaryToolCategory(row: ToolCallRow): AssistantSummary
   // 复用专用 renderer 的名字判定，避免 snake_case workflow 被通用 list/search 归类吞掉。
   if (Object.values(workflowToolNames).some((matches) => matches(tool))) return null;
   // 会话工具保留独立类别以维持代表图标优先级，统计时按调用次数合入执行数量。
-  if (isSessionToolName(tool.toolName ?? tool.kind)) return "session";
+  // CreateSession / ForkSession 也并入本组，只为折叠工具行；它们的结果由回合尾部的子会话气泡呈现。
+  const name = tool.toolName ?? tool.kind;
+  if (isSessionToolName(name) || isDelegatedSessionToolName(name)) return "session";
   const family = resolveToolCallIdentity(tool).family;
   if (["file-read", "search", "web-fetch", "explore"].includes(family)) return "explore";
   if (

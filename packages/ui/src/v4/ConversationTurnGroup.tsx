@@ -53,6 +53,8 @@ import {
   readOffPeakCreateTaskSummary,
   type OffPeakCreateTaskSummary,
 } from "@/ToolCallBlocks/renderers/offpeak-create.js";
+import { resolveDelegatedSessionCards } from "@/project-sidebar/delegated-session/cards.js";
+import { DelegatedSessionTurnCards } from "@/project-sidebar/delegated-session/DelegatedSessionBubble.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { HighspeedShareDialog } from "@/highspeed/HighspeedShareNoticeCard.js";
 import { isHighspeedShareEligible } from "@/highspeed/highspeedShare.js";
@@ -1404,6 +1406,14 @@ function ConversationTurnGroupImpl({
     () => (unit.isRunning ? [] : resolveOffPeakTurnCards(unit.assistantWorkRows)),
     [unit.assistantWorkRows, unit.isRunning],
   );
+  // 子会话气泡不等回复结束：创建成功的下一刻就该看见它，否则父会话守着 WaitSessions 等待的
+  // 整段时间里，用户只能看到工具行（WaitSessions 折叠后显示「等待会话」），看不到派发出去的东西。
+  // 上方两张结果卡（定时任务、闲时任务）仍等轮次结束——它们是整轮的成果摘要；气泡是派发出去
+  // 的会话本身，状态与预览是目录树的实时事实，由气泡订阅，不随这里的 memo 停在回复结束那一刻。
+  const delegatedSessionCards = useMemo(
+    () => resolveDelegatedSessionCards(unit.assistantWorkRows),
+    [unit.assistantWorkRows],
+  );
   const canRenderAssistantActions =
     !unit.timelineOnly &&
     latestAssistantTextRow?.state === "complete" &&
@@ -1575,6 +1585,7 @@ function ConversationTurnGroupImpl({
               完成后的结果摘要，必须等回复结束再跟随最终 assistant 正文收尾。 */}
             <CronAutomationTurnCards cards={cronAutomationTurnCards} context={context} />
             <OffPeakTurnCards cards={offPeakTurnCards} context={context} />
+            <DelegatedSessionTurnCards cards={delegatedSessionCards} />
             {showFileSummary && unit.header ? (
               <ConversationFileSummaryPanel
                 header={unit.header}
