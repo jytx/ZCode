@@ -57,6 +57,11 @@ import {
   sessionSetPermissionModeInputSchema,
   sessionSetPermissionModeResultSchema,
 } from "#src/extension-host/interactions.js";
+import {
+  listSelectionSideChatsInputSchema,
+  listSelectionSideChatsResultSchema,
+  workbenchOpenSelectionSideChatInputSchema,
+} from "#src/extension-host/sideChats.js";
 import { scopeInputSchema } from "#src/extension-host/slots.js";
 import {
   workbenchSessionSchema,
@@ -151,6 +156,14 @@ export const EXTENSION_CAPABILITIES = {
     backend: "renderer",
     grant: "none",
   },
+  // 请 Renderer 在右侧 Side Pane 以原生标签页重开已有辅助对话（§19）：Window Host 先核验本地 SQLite 归属。
+  "workbench.openSelectionSideChat": {
+    kind: "call",
+    input: workbenchOpenSelectionSideChatInputSchema,
+    output: z.undefined(),
+    backend: "renderer",
+    grant: "sessions.read",
+  },
   // App 环境（§16.11）：Renderer 还没有报告过时抛 host-unavailable。
   "env.get": {
     kind: "call",
@@ -202,6 +215,14 @@ export const EXTENSION_CAPABILITIES = {
     backend: "service",
     grant: "sessions.read",
     protocol: "sessions",
+  },
+  // 本机辅助对话历史只读列表（§19）：直接查本地 SQLite 中未删除且父会话未删除的 selection_side_chat。
+  "sessions.listSelectionSideChats": {
+    kind: "call",
+    input: listSelectionSideChatsInputSchema,
+    output: listSelectionSideChatsResultSchema,
+    backend: "service",
+    grant: "sessions.read",
   },
   // view: "messages" 的正文是 { id, role, text }（会话投影 v1）。
   "sessions.readSession": {

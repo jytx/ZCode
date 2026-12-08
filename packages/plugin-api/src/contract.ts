@@ -43,6 +43,7 @@ export type {
   NotificationSkipReason,
   NotificationsShowInput,
   NotificationsShowResult,
+  WorkbenchOpenSelectionSideChatInput,
   WorkbenchSession,
   WorkbenchStartDraftInput,
 } from "@zcode/shared/extension-host";

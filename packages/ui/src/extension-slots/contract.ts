@@ -190,12 +190,15 @@ export interface ExtensionViewPaneProps {
 /** 打开扩展视图标签：启动页条目与能力 views.open 共用。没有该视图时返回 false。 */
 export type OpenExtensionView = (viewId: string) => boolean;
 
-/**
- * 能力 workbench.startDraft（docs/plugins/extension-host.md §18.1 H2）由 App 层执行：开一个预填文字的新草稿，
- * 走 Root 的新建任务（插件市场「试用」同一条路径），不自动发送。返回 false 表示这个窗口不能新建草稿
- * （例如当前工作区只读且没有指定工作区）；草稿准备失败由 Root 提示用户，不经这里返回。
- */
+/** 能力 workbench.startDraft（§18.1 H2）：开预填草稿，不自动发送。返回 false 表示当前窗口无法新建。 */
 export type StartExtensionDraft = (request: { text: string; workspace?: WorkspaceRef }) => boolean;
+
+/** 能力 workbench.openSelectionSideChat（§19）：在右侧栏以原生方式重开已有辅助对话。 */
+export type OpenExtensionSelectionSideChat = (request: {
+  parentSessionId: string;
+  childSessionId: string;
+  workspace: WorkspaceRef;
+}) => boolean;
 
 /** nav.primary 插槽（§16.4）由 Shell 提供的部分：经侧栏 props 传给 NavPrimarySlot。 */
 export interface NavPrimarySlotHost {

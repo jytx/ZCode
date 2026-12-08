@@ -1,0 +1,61 @@
+{
+  "name": "side-chat-history",
+  "version": "0.1.0",
+  "description": "辅助对话历史：列出已保存的辅助对话，点击直接在右侧以原生对话框重新打开并继续聊天。",
+  "extension": {
+    "engines": {
+      "zcode": "^1.5.0"
+    },
+    "main": "./extension/index.mjs",
+    "activationEvents": [
+      "onAvailable"
+    ],
+    "grants": [
+      "sessions.write"
+    ],
+    "protocols": {
+      "sessions": 1
+    },
+    "contributes": {
+      "views": [
+        {
+          "id": "side-chat-history",
+          "title": {
+            "zh-CN": "辅助对话历史",
+            "en-US": "Side Chat History"
+          },
+          "icon": "message-square",
+          "scope": "app"
+        }
+      ]
+    }
+  },
+  "slots": {
+    "nav.primary": [
+      {
+        "id": "open",
+        "title": {
+          "zh-CN": "辅助对话历史",
+          "en-US": "Side Chat History"
+        },
+        "icon": "message-square",
+        "target": {
+          "view": "side-chat-history"
+        }
+      }
+    ],
+    "sidePane.launcher": [
+      {
+        "id": "open-launcher",
+        "title": {
+          "zh-CN": "辅助对话历史",
+          "en-US": "Side Chat History"
+        },
+        "icon": "message-square",
+        "target": {
+          "view": "side-chat-history"
+        }
+      }
+    ]
+  }
+}

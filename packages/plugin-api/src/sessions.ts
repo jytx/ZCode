@@ -17,6 +17,10 @@ export type {
   SessionRow,
   SessionRowsEvent,
   SessionTargetInput,
+  // 本机辅助对话历史（§19）
+  ListSelectionSideChatsInput,
+  ListSelectionSideChatsResult,
+  SelectionSideChatSummary,
   // 回答审批、提问与切换权限模式（§17.12）
   ExtensionAnswerableInteractionKind,
   ExtensionPermissionMode,

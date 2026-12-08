@@ -40,6 +40,7 @@ import { createQuickPickCommands } from "@/quickpick/quickPickCommands.js";
 import {
   ExtensionViewsProvider,
   useReloadExtensions,
+  type OpenExtensionSelectionSideChat,
   type StartExtensionDraft,
 } from "@/extension-slots/index.js";
 import { CommandCenterDialog } from "@/command-center/CommandCenterDialog.js";
@@ -925,6 +926,24 @@ export function App({
     },
     [handleNavigateToTaskMain, onCreateTask, runVisibleWorkspaceCommand, workspaceReadOnlyReason],
   );
+  // 能力 workbench.openSelectionSideChat（§19）：回到对话主视图并在右侧栏以原生方式重开已有辅助对话。
+  const handleOpenExtensionSelectionSideChat = useCallback<OpenExtensionSelectionSideChat>(
+    ({ parentSessionId, childSessionId, workspace }) => {
+      runVisibleWorkspaceCommand(() => {
+        handleNavigateToTaskMain();
+        handleOpenSelectionSideChat({
+          workspacePath: workspace.workspacePath,
+          ...(workspace.workspaceIdentity
+            ? { workspaceIdentity: workspace.workspaceIdentity }
+            : {}),
+          parentSessionId,
+          childSessionId,
+        });
+      });
+      return true;
+    },
+    [handleNavigateToTaskMain, handleOpenSelectionSideChat, runVisibleWorkspaceCommand],
+  );
   const { preserveNextSettingsExit } = useWorkspaceMainViewSettingsExit({
     isWorkspaceVisible,
     workspaceMainView,
@@ -1302,6 +1321,7 @@ export function App({
           onOpenTab={handleOpenExtensionView}
           onOpenLogs={handleOpenExtensionLogs}
           onStartDraft={handleStartExtensionDraft}
+          onOpenSelectionSideChat={handleOpenExtensionSelectionSideChat}
         >
           <WorkspaceShellLayout
             services={services}

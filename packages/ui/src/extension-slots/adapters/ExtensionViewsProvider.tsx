@@ -18,6 +18,7 @@ import type { NotificationsShowResult } from "@zcode/shared/extension-host";
 import type {
   ExtensionViewSidePaneTab,
   OpenExtensionLogs,
+  OpenExtensionSelectionSideChat,
   OpenExtensionView,
   StartExtensionDraft,
 } from "@/extension-slots/contract.js";
@@ -41,11 +42,13 @@ export function ExtensionViewsProvider({
   onOpenTab,
   onOpenLogs,
   onStartDraft,
+  onOpenSelectionSideChat,
   children,
 }: {
   onOpenTab: (tab: ExtensionViewSidePaneTab) => void;
   onOpenLogs: OpenExtensionLogs;
   onStartDraft: StartExtensionDraft;
+  onOpenSelectionSideChat?: OpenExtensionSelectionSideChat;
   children: ReactNode;
 }) {
   const service = useExtensionsService();
@@ -66,6 +69,8 @@ export function ExtensionViewsProvider({
   // 订阅只随服务重建；回调读最新一份（App 层的回调随只读状态等变化）。
   const onStartDraftRef = useRef(onStartDraft);
   onStartDraftRef.current = onStartDraft;
+  const onOpenSelectionSideChatRef = useRef(onOpenSelectionSideChat);
+  onOpenSelectionSideChatRef.current = onOpenSelectionSideChat;
   useExtensionGrantRequests();
 
   // 稳定的入口：读最新快照与回调，不因快照变化重建订阅。
@@ -148,6 +153,45 @@ export function ExtensionViewsProvider({
         })
         .catch((error: unknown) => {
           logger.lifecycle.warn("[extension-slots] workbench.startDraft ack failed", {
+            message: error instanceof Error ? error.message : String(error),
+          });
+        });
+    });
+    return () => subscription.dispose();
+  }, [viewsService]);
+
+  // workbench.openSelectionSideChat（§19）：Window Host 已校验本地 SQLite 归属并补全 workspace。
+  useEffect(() => {
+    if (!viewsService) return;
+    const subscription = viewsService.onDynamicSelectionSideChatRequests(undefined)((request) => {
+      let ok = false;
+      try {
+        ok =
+          onOpenSelectionSideChatRef.current?.({
+            parentSessionId: request.parentSessionId,
+            childSessionId: request.childSessionId,
+            workspace: request.workspace,
+          }) ?? false;
+      } catch (error) {
+        logger.lifecycle.warn("[extension-slots] workbench.openSelectionSideChat failed", {
+          pluginId: request.pluginId,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+      logger.lifecycle.info("[extension-slots] workbench.openSelectionSideChat", {
+        pluginId: request.pluginId,
+        parentSessionId: request.parentSessionId,
+        childSessionId: request.childSessionId,
+        ok,
+      });
+      void viewsService
+        .ackSelectionSideChatRequest({
+          requestId: request.requestId,
+          ok,
+          ...(ok ? {} : { error: "this window cannot open the selection side chat now" }),
+        })
+        .catch((error: unknown) => {
+          logger.lifecycle.warn("[extension-slots] workbench.openSelectionSideChat ack failed", {
             message: error instanceof Error ? error.message : String(error),
           });
         });

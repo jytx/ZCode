@@ -1402,8 +1402,7 @@ export function useAppPanels(options: {
   const handleOpenSelectionSideChat = useCallback(
     (request: OpenSelectionSideChatRequest) => {
       const workspaceKey = request.workspaceIdentity?.trim() || request.workspacePath;
-      revealSidePaneForCurrentOwner();
-      commitOpenedSidePaneState((current) => {
+      const buildNextState = (current: WorkspaceSidePaneState | null) => {
         const staleTab = request.replacesChildSessionId
           ? current?.tabs.find(
               (tab) =>
@@ -1418,14 +1417,46 @@ export function useAppPanels(options: {
           ...request,
           workspaceKey,
         });
-      });
+      };
+
+      // 跨工作区过渡期（例如扩展刚调 sessions.openSession 切工作区，React 尚未提交目标 workspace）：
+      // 直接写入目标 workspaceKey 的内存与展开偏好，目标作用域挂载时自动还原，不依赖超时重试。
+      if (workspaceKey !== activeWorkspaceKeyRef.current) {
+        const stored = readTaskSidePaneMemoryState(workspaceKey);
+        saveTaskSidePaneMemoryState(workspaceKey, {
+          sidePaneState: buildNextState(stored.sidePaneState),
+        });
+        saveTaskSidePaneCollapsedPreference(workspaceKey, request.parentSessionId, false);
+        logger.debug("[App] 预写入跨工作区框选副屏会话", {
+          childSessionId: request.childSessionId,
+          parentSessionId: request.parentSessionId,
+          workspaceKey,
+        });
+        return;
+      }
+
+      // 同工作区下若目标父会话尚未成为当前激活任务，只写入该父会话的展开偏好与 tab，
+      // 避免污染旧任务的 ownerTaskId 或消费旧任务的 new-tab，切到目标父会话时自动激活。
+      if (sidePaneOwnerIdRef.current !== request.parentSessionId) {
+        saveTaskSidePaneCollapsedPreference(workspaceKey, request.parentSessionId, false);
+        commitSidePaneState(buildNextState);
+        logger.debug("[App] 预写入同工作区目标父会话的框选副屏会话", {
+          childSessionId: request.childSessionId,
+          parentSessionId: request.parentSessionId,
+          workspaceKey,
+        });
+        return;
+      }
+
+      revealSidePaneForCurrentOwner();
+      commitOpenedSidePaneState(buildNextState);
       logger.debug("[App] 打开框选副屏会话", {
         childSessionId: request.childSessionId,
         parentSessionId: request.parentSessionId,
         workspaceKey,
       });
     },
-    [commitOpenedSidePaneState, revealSidePaneForCurrentOwner],
+    [commitOpenedSidePaneState, commitSidePaneState, revealSidePaneForCurrentOwner],
   );
 
   const handleOpenPlanDetail = useCallback(

@@ -27,6 +27,8 @@ import type { SessionReads } from "#src/extensions/sessionReads.js";
 import type { SessionControls } from "#src/extensions/sessionControls.js";
 import type { ContextPump } from "#src/extensions/contextPump.js";
 import type { ExtensionDraftRelay } from "#src/extensions/draftRelay.js";
+import type { ExtensionSelectionSideChatRelay } from "#src/extensions/selectionSideChatRelay.js";
+import type { SelectionSideChatsBackend } from "#src/extensions/selectionSideChatsBackend.js";
 import type { GrantRequestRelay } from "#src/extensions/grantRequestRelay.js";
 import type { NotificationRelay } from "#src/extensions/notificationRelay.js";
 import type { PluginProjects } from "#src/extensions/pluginProjects.js";
@@ -75,6 +77,8 @@ export interface CapabilityBackends {
   /** 插件项目里的会话：回答审批与提问、切换权限模式（§17.12，P3e）。 */
   controls: SessionControls;
   drafts: ExtensionDraftRelay;
+  selectionSideChats: SelectionSideChatsBackend;
+  selectionSideChatRelay: ExtensionSelectionSideChatRelay;
   grantRequests: GrantRequestRelay;
   notifications: NotificationRelay;
 }
@@ -93,6 +97,11 @@ export function createCapabilityHandlers(backends: CapabilityBackends) {
     },
     // 请 Renderer 开预填草稿并等回执（§18.1 H2）；插件 id 只用于日志归因。
     "workbench.startDraft": (input, call) => backends.drafts.requestStart(call.pluginId, input),
+    // 先从本机 SQLite 核验归属并补全权威 workspace，再请 Renderer 打开原生辅助对话标签页（§19）。
+    "workbench.openSelectionSideChat": async (input, call) => {
+      const target = await backends.selectionSideChats.resolveTarget(input);
+      return backends.selectionSideChatRelay.requestOpen(call.pluginId, target);
+    },
     // 语言只在 Renderer：还没有报告过时没有可信的值，按 host-unavailable 处理（与 views.open 相同）。
     "env.get": async () => {
       const env = backends.env.current();
@@ -123,6 +132,8 @@ export function createCapabilityHandlers(backends: CapabilityBackends) {
       backends.sessions.run(call, "sessions.listSessions", (ctx, control) =>
         control.listSessions(ctx, input),
       ),
+    // 本机辅助对话历史只读列表（§19）。
+    "sessions.listSelectionSideChats": (input) => backends.selectionSideChats.list(input),
     "sessions.readSession": (input, call) =>
       backends.sessions.run(call, "sessions.readSession", (ctx, control) =>
         control.readSession(ctx, input),

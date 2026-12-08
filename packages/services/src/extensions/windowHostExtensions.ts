@@ -22,15 +22,11 @@ import {
   getExtensionRecentActionsInputSchema,
   grantExtensionInputSchema,
   revokeExtensionInputSchema,
-  notificationsShowResultSchema,
   setExtensionNotificationsInputSchema,
-  extensionViewInputSchema,
   getExtensionLogsInputSchema,
   grantsCover,
   provideMentionItemsInputSchema,
   resolvePluginManifest,
-  resolvedScopeSchema,
-  viewRequestInputSchema,
   workbenchReportSchema,
   type ContributionSnapshot,
   type ExtensionDeclaration,
@@ -60,6 +56,8 @@ import {
 } from "#src/extensions/capabilityGateway.js";
 import { createContextPump } from "#src/extensions/contextPump.js";
 import { createExtensionDraftRelay } from "#src/extensions/draftRelay.js";
+import { createExtensionSelectionSideChatRelay } from "#src/extensions/selectionSideChatRelay.js";
+import { createSelectionSideChatsBackend } from "#src/extensions/selectionSideChatsBackend.js";
 import { createEnvState } from "#src/extensions/envState.js";
 import { createGenerationPump } from "#src/extensions/generationPump.js";
 import { createModelsBackend } from "#src/extensions/modelsBackend.js";
@@ -76,6 +74,7 @@ import { createSessionControls } from "#src/extensions/sessionControls.js";
 import type { ExtensionTaskRowsSource } from "#src/extensions/sessionListPump.js";
 import { createSettingsBackend } from "#src/extensions/settingsBackend.js";
 import { createExtensionViewRelay } from "#src/extensions/viewRelay.js";
+import { createExtensionViewsService } from "#src/extensions/viewsService.js";
 import { createWorkbenchState } from "#src/extensions/workbenchState.js";
 import type {
   ExtensionsContributionsMessage,
@@ -123,6 +122,8 @@ export interface WindowHostExtensionsDeps {
   modelSelection?: Pick<IModelSelectionService, "getView">;
   /** 本服务的数据目录（`~/.zcode/v2/extensions`）：授权记录 grants.json 与审计目录 audit/（§17.7、§17.8）。 */
   dataDir: string;
+  /** 可选自定义本机 SQLite 会话库路径解析器（仅测试注入；默认沿用 CLI 本地会话库路径）。 */
+  resolveSessionDbPath?: () => Promise<string | null>;
   postToMain(message: ExtensionWindowToMainMessage): void;
 }
 
@@ -194,6 +195,11 @@ export function createWindowHostExtensions(deps: WindowHostExtensionsDeps): Wind
     logger,
   });
   const drafts = createExtensionDraftRelay({ logger });
+  const selectionSideChats = createSelectionSideChatsBackend({
+    ...(deps.resolveSessionDbPath ? { resolveDbPath: deps.resolveSessionDbPath } : {}),
+    logger,
+  });
+  const selectionSideChatRelay = createExtensionSelectionSideChatRelay({ logger });
   const provideMentionItems = createMentionItemsRouter({
     staticTable: () => table,
     connection: () => (connection ? { gen: connection.gen, host: connection.host } : null),
@@ -273,6 +279,8 @@ export function createWindowHostExtensions(deps: WindowHostExtensionsDeps): Wind
     reads,
     controls,
     drafts,
+    selectionSideChats,
+    selectionSideChatRelay,
     grantRequests,
     notifications,
   });
@@ -674,32 +682,12 @@ export function createWindowHostExtensions(deps: WindowHostExtensionsDeps): Wind
     },
   };
 
-  const viewsService: IExtensionViewsService = {
-    prepareView: (input) =>
-      views.prepareView({
-        ...input,
-        scope: resolvedScopeSchema.parse(input.scope),
-        ...(input.input ? { input: extensionViewInputSchema.parse(input.input) } : {}),
-      }),
-    viewRequest: (input) => views.viewRequest(viewRequestInputSchema.parse(input)),
-    closeView: (input) => views.closeView(input.instanceId),
-    onDynamicViewNotifications: (input) => views.onViewNotifications(input.instanceId),
-    onDynamicViewOpenRequests: () => views.onOpenRequests,
-    async ackViewOpen(ack) {
-      views.ackOpen(ack);
-    },
-    onDynamicDraftRequests: () => drafts.onRequests,
-    async ackDraftRequest(ack) {
-      drafts.ack(ack);
-    },
-    onDynamicNotificationRequests: () => notifications.onRequests,
-    async ackNotificationRequest(ack) {
-      notifications.ack({
-        requestId: ack.requestId,
-        result: notificationsShowResultSchema.parse(ack.result),
-      });
-    },
-  };
+  const viewsService = createExtensionViewsService({
+    views,
+    drafts,
+    notifications,
+    selectionSideChatRelay,
+  });
 
   return {
     service,
@@ -782,6 +770,7 @@ export function createWindowHostExtensions(deps: WindowHostExtensionsDeps): Wind
       grantFactsChanged.dispose();
       grants.dispose();
       drafts.dispose();
+      selectionSideChatRelay.dispose();
       grantRequests.dispose();
       notifications.dispose();
       contributions.dispose();

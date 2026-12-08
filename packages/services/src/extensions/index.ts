@@ -8,6 +8,8 @@ export {
   IExtensionViewsService,
   type ExtensionDraftAck,
   type ExtensionDraftRequest,
+  type ExtensionSelectionSideChatAck,
+  type ExtensionSelectionSideChatRequest,
   type ExtensionViewNotification,
   type ExtensionViewOpenAck,
   type ExtensionViewOpenRequest,

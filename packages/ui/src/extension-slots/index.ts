@@ -19,6 +19,7 @@ export type {
   NavPrimarySlotHost,
   NavPrimarySlotProps,
   OpenExtensionLogs,
+  OpenExtensionSelectionSideChat,
   OpenExtensionView,
   StartExtensionDraft,
   WorkbenchPaneReport,

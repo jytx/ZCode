@@ -104,8 +104,26 @@ export interface ExtensionNotificationAck {
 }
 
 /**
+ * workbench.openSelectionSideChat（docs/plugins/extension-host.md §19）：Window Host 已从本地 SQLite
+ * 核验 childSessionId 归属与类型并补全权威 workspace，请 Renderer 在右侧栏打开原生辅助对话标签页并回执。
+ */
+export interface ExtensionSelectionSideChatRequest {
+  requestId: string;
+  pluginId: string;
+  parentSessionId: string;
+  childSessionId: string;
+  workspace: WorkspaceRef;
+}
+
+export interface ExtensionSelectionSideChatAck {
+  requestId: string;
+  ok: boolean;
+  error?: string;
+}
+
+/**
  * Window Host 的扩展视图门面，也承载请 Renderer 执行的请求（views.open、workbench.startDraft、
- * notifications.show）。
+ * notifications.show、workbench.openSelectionSideChat）。
  * 只在桌面本机 Host 注册：不进入远程 workspace RPC 合同、source-settings 与手机白名单。
  */
 export interface IExtensionViewsService {
@@ -124,6 +142,9 @@ export interface IExtensionViewsService {
   /** notifications.show 的请求（§18.1 H8）；没有订阅者时直接返回 host-unavailable。 */
   onDynamicNotificationRequests(input?: undefined): Event<ExtensionNotificationRequest>;
   ackNotificationRequest(ack: ExtensionNotificationAck): Promise<void>;
+  /** workbench.openSelectionSideChat 的请求（§19）；没有订阅者时直接返回 host-unavailable。 */
+  onDynamicSelectionSideChatRequests(input?: undefined): Event<ExtensionSelectionSideChatRequest>;
+  ackSelectionSideChatRequest(ack: ExtensionSelectionSideChatAck): Promise<void>;
 }
 
 export const IExtensionViewsService = createServiceDescriptor<IExtensionViewsService>(

@@ -399,6 +399,8 @@ pnpm --filter @zcode/desktop test:e2e -- --spec './test/e2e/conversation-session
   其他任务的隐藏 tab，当前任务可见集合为空时也显示“打开标签页”启动页，不能渲染空 tab shell。
 - 所有关闭路径调用 child `deleteSession`/close lifecycle；不进入最近关闭。
 - 不存在用户可见的 expired 状态；临时网络断连沿用既有重连 UI，不创建替代 runtime。
+- **扩展历史重开**：桌面本机扩展经 `sessions.listSelectionSideChats` 读取本地 SQLite 中未删除的 `selection_side_chat` 历史摘要，经 `workbench.openSelectionSideChat` 请 Renderer 调用 `handleOpenSelectionSideChat` 在右侧打开已有 `childSessionId` 的原生 `selection-side-chat` tab；重复打开同一 `childSessionId` 复用已有 tab，挂载后由 V4 自动冷恢复历史消息并允许继续对话，继承的父历史仍保持 UI 隐藏。
+
 
 ## Remote and delivery boundaries
 

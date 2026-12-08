@@ -12,3 +12,15 @@ export {
   type CapabilityHandler,
   type CapabilityHandlerMap,
 } from "#src/extensions/capabilityGateway.js";
+export {
+  createSelectionSideChatsBackend,
+  extractSelectionSideChatPreview,
+  resolveLocalSessionDbPath,
+  type ResolvedSelectionSideChatTarget,
+  type SelectionSideChatsBackend,
+  type SelectionSideChatsBackendDeps,
+} from "#src/extensions/selectionSideChatsBackend.js";
+export {
+  createExtensionSelectionSideChatRelay,
+  type ExtensionSelectionSideChatRelay,
+} from "#src/extensions/selectionSideChatRelay.js";
