@@ -1,0 +1,299 @@
+<!doctype html>
+<!-- 子任务面板（扩展视图，docs/plugins/extension-host.md §8）。
+     页面运行在宿主沙箱：扩展视图的页面资源由宿主从 entry 单文件提供（官方 fixture 同做法），
+     所以样式与脚本一律内联，禁止外部资源。
+     与宿主交互走视图工具：window.zcode.callTool("listChildSessions" 等)，工具在扩展进程里执行，
+     再经 ctx.sessions.* 访问会话。文案也由扩展侧下发（getTexts），页面只负责渲染。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>子任务</title>
+<style>
+  /* 优先用宿主下发的样式变量（hostContext.styles.variables），下面是回退色板。 */
+  :root{--bg:#1b1d21;--hover:#2a2e35;--fg:#e8eaed;--subtle:#9aa0a8;--border:#33373e;--brand:#5b9cf8;--brand-fg:#0c1220;--danger:#f87171;--danger-bg:#3a2426}
+  [data-theme="light"]{--bg:#fff;--hover:#eceef1;--fg:#1f2328;--subtle:#6a737d;--border:#d8dce1;--brand:#1f6feb;--brand-fg:#fff;--danger:#c62828;--danger-bg:#fdecea}
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--fg);display:flex;flex-direction:column;font:13px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 16px;border-bottom:1px solid var(--border)}
+  h1{margin:0;font-size:14px;font-weight:600}
+  button{border:none;border-radius:6px;background:var(--brand);color:var(--brand-fg);font-size:12px;padding:5px 12px;cursor:pointer;white-space:nowrap}
+  button:disabled{opacity:.55;cursor:default}
+  button.ghost{background:transparent;color:var(--subtle);border:1px solid var(--border);padding:3px 8px}
+  #task,#prompt{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--border);border-radius:6px;width:100%;resize:vertical}
+  #banner{margin:0;padding:8px 16px;background:var(--danger-bg);color:var(--danger);font-size:12px;word-break:break-word;border-bottom:1px solid var(--border)}
+  #creator{padding:10px 12px;border-bottom:1px solid var(--border);overflow:hidden}
+  #task{min-height:40px;padding:6px 8px}
+  #creator button{margin-top:6px;float:right}
+  main{flex:1;overflow-y:auto;padding:8px}
+  ul{list-style:none;margin:0;padding:0}
+  .row{display:flex;align-items:center;gap:8px;padding:9px 10px;border-radius:8px}
+  .row:hover{background:var(--hover)}
+  .row-main{flex:1;min-width:0;cursor:pointer}
+  .row-title,.row-meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .row-title{font-size:13px}
+  .row-meta{font-size:12px;color:var(--subtle)}
+  .loading{padding:14px 8px;font-size:12px;color:var(--subtle)}
+  .skeleton{height:11px;border-radius:6px;background:var(--hover);margin-bottom:11px;animation:pulse 1.4s ease-in-out infinite}
+  .skeleton:nth-child(2){width:72%}
+  .skeleton:nth-child(3){width:46%}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+  .empty{padding:32px 16px;text-align:center;color:var(--subtle);font-size:12px}
+  .empty strong{display:block;margin-bottom:6px;font-size:13px;color:var(--fg)}
+  #composer{border-top:1px solid var(--border);padding:10px 12px}
+  #composer-title{font-size:12px;color:var(--subtle);margin-bottom:6px}
+  #prompt{min-height:56px;padding:8px}
+  #composer button{margin-top:6px;float:right}
+</style>
+</head>
+<body>
+  <header><h1 id="heading"></h1></header>
+  <section id="creator">
+    <textarea id="task" rows="2"></textarea>
+    <button id="create" type="button"></button>
+  </section>
+  <p id="banner" hidden></p>
+  <main id="main"><div class="loading"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>加载中…</div></main>
+  <section id="composer" hidden>
+    <div id="composer-title"></div>
+    <textarea id="prompt"></textarea>
+    <button id="send" type="button"></button>
+  </section>
+<script>
+"use strict";
+(function () {
+  var host = window.zcode;
+  /** 文案由扩展侧下发；取不到时用这份最小兜底（保证页面不崩）。 */
+  var FALLBACK = { title:"子任务", create:"新建", creating:"…", loading:"加载中…", emptyTitle:"没有子任务",
+    emptyHint:"", noSession:"先打开一个会话。", untitled:"未命名", talk:"继续对话", send:"发送",
+    sending:"…", running:"运行中", needsAttention:"待处理", idle:"空闲", unknown:"未知",
+    justNow:"刚刚", taskPlaceholder:"", defaultPrompt:"", dispatchFailed:"派活失败：" };
+  var strings = FALLBACK;
+  /** @type {Array<{sessionId:string,title:string,status:string}>} */
+  var children = [];
+  var selectedSessionId = null;
+  var busy = false;
+
+  // ---------------------------------------------------------------- 基础工具
+  /** 调视图工具并取回结构化结果（工具在扩展进程里执行，再经 ctx.sessions.* 访问会话）。 */
+  async function callTool(name, args) {
+    var result = await host.callTool(name, args);
+    return result?.structuredContent ?? {};
+  }
+  /** 设置元素文案。 */
+  function setText(id, text) {
+    var node = document.getElementById(id);
+    if (node) node.textContent = text;
+  }
+  /** 显示顶部错误条。 */
+  function showError(message) {
+    var banner = document.getElementById("banner");
+    if (!banner) return;
+    banner.textContent = message;
+    banner.hidden = message === "";
+  }
+  /** 相对时间：不足一分钟显示"刚刚"，之后按分钟/小时/天，超过 30 天退回绝对日期。入参是毫秒时间戳。 */
+  function relativeTime(milliseconds) {
+    if (!milliseconds) return "";
+    var delta = Math.max(0, Date.now() - milliseconds);
+    if (delta < 60000) return strings.justNow;
+    var minutes = Math.floor(delta / 60000);
+    if (minutes < 60) return minutes + " 分钟前";
+    var hours = Math.floor(minutes / 60);
+    if (hours < 24) return hours + " 小时前";
+    var days = Math.floor(hours / 24);
+    return days <= 30 ? days + " 天前" : new Date(milliseconds).toLocaleDateString();
+  }
+  /** 状态 → 文案的查表函数；未命中的状态回落到 fallback。 */
+  function statusLabel(map, status, fallback) {
+    var key = Object.prototype.hasOwnProperty.call(map, status) ? status : "";
+    return key ? map[key] : fallback;
+  }
+
+  // ---------------------------------------------------------------- 渲染
+  /** 渲染加载骨架：读父会话的全部行可能要翻很多页，没有加载态会被当成白屏。 */
+  function renderLoading() {
+    var main = document.getElementById("main");
+    if (!main) return;
+    main.textContent = "";
+    var box = document.createElement("div");
+    box.className = "loading";
+    for (var index = 0; index < 3; index += 1) {
+      var bar = document.createElement("div");
+      bar.className = "skeleton";
+      box.appendChild(bar);
+    }
+    box.appendChild(document.createTextNode(strings.loading));
+    main.appendChild(box);
+  }
+  /** 子任务行：点标题打开会话，点「继续对话」在面板里直接发消息。 */
+  function renderChildRow(child) {
+    var row = document.createElement("li");
+    row.className = "row";
+    var main = document.createElement("div");
+    main.className = "row-main";
+    var title = document.createElement("div");
+    title.className = "row-title";
+    title.textContent = child.title || strings.untitled;
+    var meta = document.createElement("div");
+    meta.className = "row-meta";
+    var map = { running: strings.running, needs_attention: strings.needsAttention, idle: strings.idle };
+    meta.textContent = statusLabel(map, child.status, strings.unknown);
+    main.appendChild(title);
+    main.appendChild(meta);
+    main.addEventListener("click", function () { void openChild(child.sessionId); });
+    row.appendChild(main);
+    var talk = document.createElement("button");
+    talk.className = "ghost";
+    talk.type = "button";
+    talk.textContent = strings.talk;
+    talk.addEventListener("click", function () { selectChild(child); });
+    row.appendChild(talk);
+    return row;
+  }
+  /** 渲染列表（空列表时给空态）。 */
+  function render() {
+    var main = document.getElementById("main");
+    if (!main) return;
+    main.textContent = "";
+    if (children.length === 0) {
+      var empty = document.createElement("div");
+      empty.className = "empty";
+      var strong = document.createElement("strong");
+      strong.textContent = strings.emptyTitle;
+      empty.appendChild(strong);
+      if (strings.emptyHint) empty.appendChild(document.createTextNode(strings.emptyHint));
+      main.appendChild(empty);
+      return;
+    }
+    var list = document.createElement("ul");
+    for (var index = 0; index < children.length; index += 1) list.appendChild(renderChildRow(children[index]));
+    main.appendChild(list);
+  }
+  /** 选中某个子任务：展开面板内的输入框。 */
+  function selectChild(child) {
+    selectedSessionId = child.sessionId;
+    var composer = document.getElementById("composer");
+    if (composer) composer.hidden = false;
+    setText("composer-title", (child.title || strings.untitled) + " · " + strings.talk);
+    var prompt = document.getElementById("prompt");
+    if (prompt) prompt.focus();
+  }
+
+  // ---------------------------------------------------------------- 动作
+  /** 统一的忙碌态包装：执行期间禁用按钮并换成进行中文案，出错时在顶部提示。 */
+  async function withBusy(buttonId, busyText, idleText, action) {
+    if (busy) return;
+    busy = true;
+    var button = document.getElementById(buttonId);
+    if (button) { button.disabled = true; setText(buttonId, busyText); }
+    try {
+      await action();
+    } catch (error) {
+      showError(error?.message ?? String(error));
+    } finally {
+      busy = false;
+      if (button) { button.disabled = false; setText(buttonId, idleText); }
+    }
+  }
+  /** 拉取并渲染子任务列表。 */
+  async function refresh() {
+    renderLoading();
+    try {
+      var data = await callTool("listChildSessions", {});
+      children = Array.isArray(data.children) ? data.children : [];
+      showError(data.parentSessionId ? "" : strings.noSession);
+      render();
+    } catch (error) {
+      showError(error?.message ?? String(error));
+    }
+  }
+  /** 新建子任务：fork 当前会话，并把任务描述一起派发过去。 */
+  async function createChild() {
+    await withBusy("create", strings.creating, strings.create, async function () {
+      var task = document.getElementById("task");
+      // 留空也派活：fork 出来的子会话只是带着父上下文的空壳，不给指令它不会自己往下干。
+      var prompt = task && task.value.trim() !== "" ? task.value.trim() : strings.defaultPrompt;
+      var data = await callTool("forkChildSession", { prompt: prompt });
+      await refresh();
+      showError(data.dispatchError ? strings.dispatchFailed + data.dispatchError : "");
+      var created = data.childSessionId;
+      for (var index = 0; created && index < children.length; index += 1) {
+        if (children[index].sessionId === created) { selectChild(children[index]); break; }
+      }
+      if (task) task.value = "";
+    });
+  }
+  /** 在主窗口打开子任务。 */
+  async function openChild(sessionId) {
+    try {
+      await callTool("openChildSession", { childSessionId: sessionId });
+    } catch (error) {
+      showError(error?.message ?? String(error));
+    }
+  }
+  /** 给选中的子任务发消息。 */
+  async function sendToSelected() {
+    if (!selectedSessionId) return;
+    var prompt = document.getElementById("prompt");
+    if (!prompt) return;
+    var text = prompt.value.trim();
+    if (text === "") return;
+    await withBusy("send", strings.sending, strings.send, async function () {
+      await callTool("sendToChildSession", { childSessionId: selectedSessionId, prompt: text });
+      prompt.value = "";
+      showError("");
+    });
+  }
+
+  // ---------------------------------------------------------------- 启动
+  /** 跟随宿主主题；文案由扩展侧按宿主语言下发。 */
+  async function applyThemeAndTexts() {
+    var variables = host.hostContext?.styles?.variables ?? {};
+    for (var name in variables) {
+      if (typeof variables[name] === "string") {
+        document.documentElement.style.setProperty(name, variables[name]);
+      }
+    }
+    document.documentElement.dataset.theme = host.theme === "light" ? "light" : "dark";
+    try {
+      var data = await callTool("getTexts", { view: "subtasks" });
+      if (data && data.texts) strings = data.texts;
+    } catch (error) {
+      strings = FALLBACK;
+    }
+    setText("heading", strings.title);
+    setText("create", strings.create);
+    setText("send", strings.send);
+    var task = document.getElementById("task");
+    if (task) task.placeholder = strings.taskPlaceholder || "";
+  }
+  async function boot() {
+    var create = document.getElementById("create");
+    if (create) create.addEventListener("click", function () { void createChild(); });
+    var send = document.getElementById("send");
+    if (send) send.addEventListener("click", function () { void sendToSelected(); });
+    var prompt = document.getElementById("prompt");
+    if (prompt) {
+      prompt.addEventListener("keydown", function (event) {
+        if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          void sendToSelected();
+        }
+      });
+    }
+    if (typeof host.subscribe === "function") host.subscribe(function () { void applyThemeAndTexts(); });
+    try {
+      await host.ready();
+    } catch (error) {
+      showError(error?.message ?? String(error));
+    }
+    await applyThemeAndTexts();
+    await refresh();
+  }
+  void boot();
+})();
+</script>
+</body>
+</html>
