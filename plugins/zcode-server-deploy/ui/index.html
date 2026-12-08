@@ -1,0 +1,618 @@
+<!doctype html>
+<!-- ZCode server 部署面板：把 server 发布包 + glibc-217 Node 部署到 CentOS 7 服务器。
+     约束：运行在宿主沙箱（CSP default-src none），一切样式与脚本必须内联，禁止外部资源。
+     宿主桥：window.zcode.{ready,subscribe,theme,locale,callTool}；
+     业务全部经 MCP 工具 get_deploy_defaults / start_deploy / get_deploy_status /
+     cancel_deploy / open_cache_dir 完成。 -->
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Server 部署</title>
+<style>
+  /* 两套主题变量：默认暗色；宿主 theme 为 light 时由 JS 切换 data-theme。 */
+  :root { --bg: #1b1d21; --surface: #22262c; --surface-hover: #2a2e35; --fg: #e8eaed; --fg-subtle: #9aa0a8;
+    --border: #33373e; --brand: #5b9cf8; --brand-fg: #0c1220; --danger: #f87171; --danger-bg: #3a2426;
+    --ok: #4ade80; --ok-bg: #1e3a2a; --warn-bg: #3a3420; --warn: #fbbf24; }
+  [data-theme="light"] { --bg: #ffffff; --surface: #f6f8fa; --surface-hover: #eceef1; --fg: #1f2328;
+    --fg-subtle: #6a737d; --border: #d8dce1; --brand: #1f6feb; --brand-fg: #ffffff; --danger: #c62828;
+    --danger-bg: #fdecea; --ok: #15803d; --ok-bg: #e6f4ea; --warn-bg: #fff7e0; --warn: #b45309; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--fg); display: flex; flex-direction: column;
+    font: 13px/1.5 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  h1 { margin: 0; font-size: 14px; font-weight: 600; }
+  #badge { font-size: 12px; padding: 2px 10px; border-radius: 999px; white-space: nowrap;
+    background: var(--surface); color: var(--fg-subtle); border: 1px solid var(--border); }
+  #badge.running { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
+  #badge.success { background: var(--ok-bg); color: var(--ok); border-color: var(--ok); }
+  #badge.failed { background: var(--danger-bg); color: var(--danger); border-color: var(--danger); }
+  #banner { margin: 0; padding: 8px 16px; background: var(--danger-bg); color: var(--danger);
+    font-size: 12px; word-break: break-word; border-bottom: 1px solid var(--border); }
+  form { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+  .field { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .field > label { flex: 0 0 72px; color: var(--fg-subtle); font-size: 12px; }
+  .field .grow { flex: 1 1 160px; min-width: 0; }
+  .radio-row { display: flex; gap: 14px; }
+  .radio-row label { display: flex; align-items: center; gap: 5px; cursor: pointer; color: var(--fg); font-size: 12px; }
+  input[type="text"], input[type="password"], input[type="number"], select { width: 100%; padding: 5px 8px;
+    border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--fg); font-size: 12px; }
+  input[type="text"]:focus, input[type="password"]:focus, input[type="number"]:focus, select:focus {
+    outline: 1px solid var(--brand); border-color: var(--brand); }
+  input:disabled { opacity: 0.55; }
+  .hint { font-size: 12px; color: var(--fg-subtle); }
+  .hint.warn { color: var(--warn); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { border: none; border-radius: 6px; font-size: 12px; padding: 6px 14px; cursor: pointer; white-space: nowrap; }
+  #start { background: var(--brand); color: var(--brand-fg); font-weight: 600; }
+  #cancel { background: var(--surface); color: var(--fg); border: 1px solid var(--border); }
+  #open-cache { background: var(--surface); color: var(--fg); border: 1px solid var(--border); }
+  button:disabled { opacity: 0.55; cursor: default; }
+  #cache-path { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; }
+  #log { flex: 1 1 auto; overflow: auto; margin: 0; padding: 10px 16px; min-height: 160px;
+    font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
+  .log-line { color: var(--fg); }
+  .log-line.err { color: var(--danger); }
+  .log-line.progress { color: var(--brand); }
+  .log-empty { color: var(--fg-subtle); }
+</style>
+</head>
+<body>
+  <header>
+    <h1 id="heading"></h1>
+    <span id="badge"></span>
+  </header>
+  <p id="banner" hidden></p>
+  <form id="form">
+    <div class="field">
+      <label id="mode-label"></label>
+      <div class="radio-row" role="radiogroup" aria-labelledby="mode-label">
+        <label><input type="radio" name="mode" value="saved"><span id="mode-saved-text"></span></label>
+        <label><input type="radio" name="mode" value="manual"><span id="mode-manual-text"></span></label>
+      </div>
+    </div>
+    <div class="field" id="row-saved">
+      <label id="conn-label"></label>
+      <div class="grow">
+        <select id="connection"></select>
+        <div class="hint" id="connection-meta"></div>
+      </div>
+    </div>
+    <div class="field" id="row-host" hidden>
+      <label id="host-label"></label>
+      <div class="grow"><input type="text" id="host" placeholder="203.0.113.10" autocomplete="off" spellcheck="false"></div>
+    </div>
+    <div class="field" id="row-port-user" hidden>
+      <label id="port-label"></label>
+      <div class="grow" style="display:flex; gap:8px;">
+        <input type="number" id="port" value="22" min="1" max="65535">
+        <input type="text" id="username" placeholder="root" autocomplete="off" spellcheck="false">
+      </div>
+    </div>
+    <div class="field" id="row-key" hidden>
+      <label id="key-label"></label>
+      <div class="grow"><input type="text" id="private-key" placeholder="~/.ssh/id_rsa" autocomplete="off" spellcheck="false"></div>
+    </div>
+    <div class="field" id="row-password" hidden>
+      <label id="password-label"></label>
+      <div class="grow">
+        <input type="password" id="password" autocomplete="new-password">
+        <div class="hint warn" id="password-hint"></div>
+      </div>
+    </div>
+    <div class="field">
+      <label id="version-label"></label>
+      <div class="grow"><input type="text" id="version" autocomplete="off" spellcheck="false"></div>
+    </div>
+    <div class="field">
+      <label id="node-label"></label>
+      <div class="grow">
+        <input type="text" id="node-version" autocomplete="off" spellcheck="false">
+        <div class="hint" id="node-hint"></div>
+      </div>
+    </div>
+    <div class="field">
+      <label id="proxy-label"></label>
+      <div class="grow" style="display:flex; align-items:center; gap:8px;">
+        <input type="checkbox" id="use-proxy" style="flex:0 0 auto;">
+        <input type="text" id="proxy-url" autocomplete="off" spellcheck="false">
+      </div>
+    </div>
+    <div class="actions">
+      <button id="start" type="submit"></button>
+      <button id="cancel" type="button"></button>
+      <button id="open-cache" type="button"></button>
+    </div>
+    <div class="field">
+      <label id="cache-label"></label>
+      <div class="grow">
+        <div id="cache-path"></div>
+        <div class="hint" id="cache-hint"></div>
+      </div>
+    </div>
+    <div class="hint" id="foot-hint"></div>
+  </form>
+  <div id="log" aria-live="polite"></div>
+<script>
+"use strict";
+(function () {
+  // ---------------------------------------------------------------- 文案
+  /** @typedef {{title: string, badgeIdle: string, badgeRunning: string, badgeSuccess: string,
+   *   badgeFailed: string, badgeCancelled: string, modeLabel: string, modeSaved: string, modeManual: string,
+   *   connLabel: string, connNone: string, connMetaInstalled: string, connMetaUninstalled: string,
+   *   hostLabel: string, portLabel: string, keyLabel: string, passwordLabel: string, passwordHint: string,
+   *   passwordHintAskpass: string, versionLabel: string, nodeLabel: string, nodeHint: string, proxyLabel: string,
+   *   start: string, starting: string, cancel: string, openCache: string, cacheLabel: string, cacheHint: string,
+   *   footHint: string, logEmpty: string, versionMissing: string, hostMissing: string, connMissing: string,
+   *   done: string, unsupported: string, loadFailed: string}} Strings */
+  /** @type {{zh: Strings, en: Strings}} */
+  var STRINGS = {
+    zh: {
+      title: "Server 部署", badgeIdle: "待部署", badgeRunning: "部署中…", badgeSuccess: "部署成功",
+      badgeFailed: "部署失败", badgeCancelled: "已取消", modeLabel: "连接方式", modeSaved: "已保存的连接",
+      modeManual: "手动输入", connLabel: "选择连接", connNone: "（没有可用的 SSH 连接，请选手动输入）",
+      connMetaInstalled: "已安装 server", connMetaUninstalled: "未安装 server",
+      hostLabel: "服务器", portLabel: "端口 / 用户", keyLabel: "私钥路径",
+      passwordLabel: "密码", passwordHint: "仅本次部署使用，不缓存。已装 sshpass，经 sshpass 传递",
+      passwordHintAskpass: "仅本次部署使用，不缓存。未装 sshpass，将经内置 SSH_ASKPASS 传递（零依赖）",
+      versionLabel: "版本号", nodeLabel: "Node 版本", nodeHint: "须与 server 包内置版本一致，默认 22.16.0",
+      proxyLabel: "下载代理", start: "开始部署", starting: "部署中…", cancel: "取消",
+      openCache: "打开缓存目录", cacheLabel: "缓存目录",
+      cacheHint: "下载的 server 包与 node 包按版本保留在这里，重装同版本不重复下载",
+      footHint: "部署完成后，在桌面端远程连接面板点「Install and connect」。",
+      logEmpty: "日志将在这里显示。", versionMissing: "请填写版本号", hostMissing: "请填写服务器 IP 或域名",
+      connMissing: "请先选择一个连接", done: "部署流程结束",
+      unsupported: "宿主未注入 window.zcode 桥，面板无法工作。",
+      loadFailed: "读取默认值失败"
+    },
+    en: {
+      title: "Server Deploy", badgeIdle: "Idle", badgeRunning: "Deploying…", badgeSuccess: "Deployed",
+      badgeFailed: "Failed", badgeCancelled: "Cancelled", modeLabel: "Target", modeSaved: "Saved connection",
+      modeManual: "Manual", connLabel: "Connection", connNone: "(No saved SSH connection; use manual input)",
+      connMetaInstalled: "server installed", connMetaUninstalled: "server not installed",
+      hostLabel: "Host", portLabel: "Port / User", keyLabel: "Private key",
+      passwordLabel: "Password", passwordHint: "Used for this deployment only, never cached. Passed via sshpass (installed)",
+      passwordHintAskpass: "Used for this deployment only, never cached. Passed via built-in SSH_ASKPASS (no sshpass needed)",
+      versionLabel: "Version", nodeLabel: "Node", nodeHint: "Must match the server package's built-in version; default 22.16.0",
+      proxyLabel: "Proxy", start: "Deploy", starting: "Deploying…", cancel: "Cancel",
+      openCache: "Open cache dir", cacheLabel: "Cache dir",
+      cacheHint: "Downloaded server and node packages are kept here per version; reinstalling the same version skips downloads",
+      footHint: "After success, click \"Install and connect\" in the desktop remote panel.",
+      logEmpty: "Logs will appear here.", versionMissing: "Version is required", hostMissing: "Host is required",
+      connMissing: "Select a connection first", done: "Deployment finished",
+      unsupported: "window.zcode bridge is missing; the panel cannot work.",
+      loadFailed: "Failed to load defaults"
+    }
+  };
+
+  /** 面板唯一状态；渲染只读它，操作只写它。 */
+  var state = {
+    /** @type {string} */ localeKey: "zh",
+    /** @type {"saved" | "manual"} */ mode: "saved",
+    /** @type {Array<{profileId: string, displayName: string, host: string, port: number,
+     *   username: string, privateKeyPath: string | null, sshConfigAlias: string | null,
+     *   installState: string | null, lastSeenVersion: string | null}>} */ connections: [],
+    /** @type {string} */ selectedProfileId: "",
+    version: "", appVersionSource: "none",
+    nodeVersion: "", sshpassAvailable: false,
+    useProxy: true, proxyUrl: "http://127.0.0.1:7890",
+    running: false, /** @type {number | null} */ exitCode: null,
+    /** @type {string | null} */ exitSignal: null,
+    /** @type {Array<{seq: number, stream: string, text: string}>} */ logLines: [],
+    /** @type {{seq: number, stream: string, text: string} | null} */ currentProgress: null,
+    lastSeq: 0,
+    /** @type {string | null} */ error: null,
+    loaded: false,
+    /** 表单默认值是否已同步进 DOM（数据到达后只同步一次，之后不覆盖用户输入）。 */
+    formSynced: false
+  };
+
+  /** @type {number | null} */
+  var pollTimer = null;
+
+  // ---------------------------------------------------------------- 基础工具
+  /** @param {keyof Strings} key @returns {string} */
+  function t(key) { return STRINGS[state.localeKey][key]; }
+
+  /** @param {string | null} raw @returns {string} */
+  function normalizeLocale(raw) {
+    return raw !== null && raw.toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
+  }
+
+  /** @param {string} id @returns {HTMLElement} */
+  function el(id) { return document.getElementById(id); }
+
+  /**
+   * 调用 MCP 工具并解析 JSON 文本结果。
+   * @param {string} name 工具名
+   * @param {Record<string, unknown>} args 参数
+   * @returns {Promise<any>} 解析后的载荷
+   */
+  async function callToolJson(name, args) {
+    var result = await window.zcode.callTool(name, args);
+    var text = "";
+    if (result && Array.isArray(result.content)) {
+      text = result.content.map(function (part) { return part.type === "text" ? part.text : ""; }).join("");
+    }
+    if (result && result.isError) throw new Error(text.length > 0 ? text : name + " failed");
+    return JSON.parse(text);
+  }
+
+  /** @param {unknown} error @returns {string} */
+  function errorText(error) { return error instanceof Error ? error.message : String(error); }
+
+  // ---------------------------------------------------------------- 宿主桥
+  /** theme/locale 跟随：宿主状态变化时重读并重渲染。 */
+  function onHostUpdate() {
+    var api = window.zcode;
+    if (api === undefined) return;
+    document.documentElement.dataset.theme = api.theme === "light" ? "light" : "dark";
+    state.localeKey = normalizeLocale(api.locale);
+    render();
+  }
+
+  // ---------------------------------------------------------------- 数据操作
+  /** 拉取默认值：版本号、Node 版本、连接列表、代理、sshpass 可用性。 @returns {Promise<void>} */
+  async function loadDefaults() {
+    state.error = null;
+    render();
+    try {
+      var data = await callToolJson("get_deploy_defaults", {});
+      state.connections = Array.isArray(data.connections) ? data.connections : [];
+      if (typeof data.appVersion === "string" && data.appVersion.length > 0) {
+        state.version = data.appVersion;
+        state.appVersionSource = data.appVersionSource;
+      }
+      if (typeof data.defaultNodeVersion === "string" && data.defaultNodeVersion.length > 0) {
+        state.nodeVersion = data.defaultNodeVersion;
+      }
+      if (typeof data.defaultProxyUrl === "string" && data.defaultProxyUrl.length > 0) {
+        state.proxyUrl = data.defaultProxyUrl;
+      }
+      state.sshpassAvailable = data.sshpassAvailable === true;
+      if (state.selectedProfileId.length === 0 && state.connections.length > 0) {
+        state.selectedProfileId = state.connections[0].profileId;
+      }
+      state.loaded = true;
+    } catch (error) {
+      state.error = t("loadFailed") + ": " + errorText(error);
+    } finally {
+      render();
+    }
+  }
+
+  /**
+   * 表单校验通过后启动部署并开始轮询。
+   * @returns {Promise<void>}
+   */
+  async function startDeploy() {
+    if (state.running) return;
+    var version = el("version").value.trim();
+    if (version.length === 0) { state.error = t("versionMissing"); render(); return; }
+    var nodeVersion = el("node-version").value.trim();
+    /** @type {Record<string, unknown>} */
+    var target;
+    if (state.mode === "saved") {
+      if (state.selectedProfileId.length === 0) { state.error = t("connMissing"); render(); return; }
+      target = { mode: "saved", profileId: state.selectedProfileId };
+    } else {
+      var host = el("host").value.trim();
+      if (host.length === 0) { state.error = t("hostMissing"); render(); return; }
+      target = {
+        mode: "manual", host: host,
+        port: Number(el("port").value) || 22,
+        username: el("username").value.trim() || "root",
+        privateKeyPath: el("private-key").value.trim() || undefined,
+        password: el("password").value || undefined
+      };
+    }
+    var args = {
+      target: target, version: version,
+      nodeVersion: nodeVersion.length > 0 ? nodeVersion : undefined,
+      useProxy: el("use-proxy").checked, proxyUrl: el("proxy-url").value.trim()
+    };
+    state.running = true;
+    state.exitCode = null;
+    state.exitSignal = null;
+    state.logLines = [];
+    state.currentProgress = null;
+    state.lastSeq = 0;
+    state.error = null;
+    render();
+    try {
+      await callToolJson("start_deploy", args);
+      startPolling();
+    } catch (error) {
+      state.running = false;
+      state.error = errorText(error);
+      render();
+    }
+  }
+
+  /** 轮询一次部署状态，追加增量日志与进度帧。 @returns {Promise<void>} */
+  async function pollOnce() {
+    try {
+      var status = await callToolJson("get_deploy_status", { sinceSeq: state.lastSeq });
+      if (Array.isArray(status.lines)) {
+        for (var i = 0; i < status.lines.length; i += 1) {
+          var line = status.lines[i];
+          state.logLines.push(line);
+          if (line.seq > state.lastSeq) state.lastSeq = line.seq;
+          // 进度帧定型后其最终帧会作为普通日志行到达：同一文本即移除进度行
+          if (state.currentProgress !== null && line.text === state.currentProgress.text) {
+            state.currentProgress = null;
+          }
+        }
+      }
+      if (status.progress) {
+        state.currentProgress = { seq: status.progress.seq, stream: status.progress.stream, text: status.progress.text };
+        if (status.progress.seq > state.lastSeq) state.lastSeq = status.progress.seq;
+      }
+      if (status.running !== true) {
+        state.running = false;
+        state.exitCode = typeof status.exitCode === "number" ? status.exitCode : null;
+        state.exitSignal = typeof status.exitSignal === "string" ? status.exitSignal : null;
+        stopPolling();
+      }
+      render();
+    } catch (error) {
+      stopPolling();
+      state.running = false;
+      state.error = errorText(error);
+      render();
+    }
+  }
+
+  /** 启动 800ms 轮询。 @returns {void} */
+  function startPolling() {
+    stopPolling();
+    pollTimer = setInterval(function () { void pollOnce(); }, 800);
+  }
+
+  /** 停止轮询。 @returns {void} */
+  function stopPolling() {
+    if (pollTimer !== null) { clearInterval(pollTimer); pollTimer = null; }
+  }
+
+  /** 请求取消部署。 @returns {Promise<void>} */
+  async function cancelDeploy() {
+    try {
+      await callToolJson("cancel_deploy", {});
+    } catch (error) {
+      state.error = errorText(error);
+      render();
+    }
+  }
+
+  /** 打开本地缓存目录（server 侧用系统文件管理器打开）。 @returns {Promise<void>} */
+  async function openCacheDir() {
+    var version = el("version").value.trim();
+    if (version.length === 0) { state.error = t("versionMissing"); render(); return; }
+    try {
+      var result = await callToolJson("open_cache_dir", { version: version });
+      if (result.ok !== true) throw new Error(result.error ?? "open failed");
+    } catch (error) {
+      state.error = errorText(error);
+      render();
+    }
+  }
+
+  // ---------------------------------------------------------------- 渲染
+  /** 选中连接的附加信息（版本/安装态）。 @returns {string} */
+  function selectedConnectionMeta() {
+    var conn = state.connections.filter(function (item) { return item.profileId === state.selectedProfileId; })[0];
+    if (conn === undefined) return "";
+    var parts = [conn.username + "@" + conn.host + ":" + conn.port];
+    if (conn.sshConfigAlias !== null) parts.push("ssh config: " + conn.sshConfigAlias);
+    if (conn.installState === "installed") parts.push(t("connMetaInstalled"));
+    else if (conn.installState === "uninstalled") parts.push(t("connMetaUninstalled"));
+    if (conn.lastSeenVersion !== null) parts.push("v" + conn.lastSeenVersion);
+    return parts.join(" · ");
+  }
+
+  /** 状态徽标文案与样式类。 @returns {{text: string, cls: string}} */
+  function badgeState() {
+    if (state.running) return { text: t("badgeRunning"), cls: "running" };
+    if (state.exitCode === null) {
+      // exitCode 为空但有结束信号：被取消；两者都空：从未部署
+      return state.exitSignal !== null
+        ? { text: t("badgeCancelled"), cls: "failed" }
+        : { text: t("badgeIdle"), cls: "" };
+    }
+    return state.exitCode === 0
+      ? { text: t("badgeSuccess"), cls: "success" }
+      : { text: t("badgeFailed") + " (" + state.exitCode + ")", cls: "failed" };
+  }
+
+  /** 表单是否可提交。 @returns {boolean} */
+  function canStart() {
+    if (state.running || !state.loaded) return false;
+    if (el("version").value.trim().length === 0) return false;
+    if (state.mode === "saved") return state.selectedProfileId.length > 0;
+    return el("host").value.trim().length > 0;
+  }
+
+  /** 缓存目录展示路径（~ 缩写，真实路径由 server 侧 homedir 解析）。 @returns {string} */
+  function cachePathText() {
+    var version = el("version").value.trim();
+    return "~/.zcode-deploy-cache/" + (version.length > 0 ? version : "<version>");
+  }
+
+  /** 同步表单控件与 state（不重建 DOM，保留用户正在输入的内容）。
+   *  顺序约定：默认值同步必须最先执行——按钮可用性等派生状态读输入框的值，
+   *  晚于写入就会用上一帧的旧值（数据到达当帧按钮停在一个陈旧状态）。 */
+  function syncForm() {
+    // 版本 / Node 版本 / 代理：数据到达（loaded）后的首次 render 同步一次，
+    // 之后用户改过就不覆盖。注意时机：boot 时的 render 数据还没到，不能提前置位。
+    if (state.loaded && !state.formSynced) {
+      el("version").value = state.version;
+      el("node-version").value = state.nodeVersion;
+      el("use-proxy").checked = state.useProxy;
+      el("proxy-url").value = state.proxyUrl;
+      state.formSynced = true;
+    }
+    el("proxy-url").disabled = !el("use-proxy").checked;
+    el("heading").textContent = t("title");
+    document.title = t("title");
+    document.documentElement.lang = state.localeKey === "zh" ? "zh-CN" : "en";
+    el("mode-label").textContent = t("modeLabel");
+    el("mode-saved-text").textContent = t("modeSaved");
+    el("mode-manual-text").textContent = t("modeManual");
+    el("conn-label").textContent = t("connLabel");
+    el("host-label").textContent = t("hostLabel");
+    el("port-label").textContent = t("portLabel");
+    el("key-label").textContent = t("keyLabel");
+    el("password-label").textContent = t("passwordLabel");
+    // 密码认证两条路径都可用（sshpass 或内置 askpass），密码框不禁用；仅提示传递方式
+    el("password-hint").textContent = state.sshpassAvailable ? t("passwordHint") : t("passwordHintAskpass");
+    el("version-label").textContent = t("versionLabel");
+    el("node-label").textContent = t("nodeLabel");
+    el("node-hint").textContent = t("nodeHint");
+    el("proxy-label").textContent = t("proxyLabel");
+    el("foot-hint").textContent = t("footHint");
+    el("cache-label").textContent = t("cacheLabel");
+    el("cache-hint").textContent = t("cacheHint");
+    el("open-cache").textContent = t("openCache");
+    el("cache-path").textContent = cachePathText();
+    var startBtn = el("start");
+    startBtn.textContent = state.running ? t("starting") : t("start");
+    startBtn.disabled = !canStart();
+    // 取消按钮文案固定「取消」：进行中点过之后不应变成"取消中"，禁用态已表达不可点
+    el("cancel").textContent = t("cancel");
+    el("cancel").disabled = !state.running;
+    var badge = badgeState();
+    el("badge").textContent = badge.text;
+    el("badge").className = badge.cls;
+    var banner = el("banner");
+    banner.hidden = state.error === null;
+    banner.textContent = state.error === null ? "" : state.error;
+    // 连接方式单选与字段显隐
+    var radios = document.querySelectorAll('input[name="mode"]');
+    for (var i = 0; i < radios.length; i += 1) {
+      radios[i].checked = radios[i].value === state.mode;
+    }
+    el("row-saved").hidden = state.mode !== "saved";
+    el("row-host").hidden = state.mode !== "manual";
+    el("row-port-user").hidden = state.mode !== "manual";
+    el("row-key").hidden = state.mode !== "manual";
+    el("row-password").hidden = state.mode !== "manual";
+    // 连接下拉重建（列表来自服务端，变化才需要重建）
+    var select = el("connection");
+    if (select.childElementCount !== state.connections.length) {
+      select.textContent = "";
+      for (var j = 0; j < state.connections.length; j += 1) {
+        var conn = state.connections[j];
+        var option = document.createElement("option");
+        option.value = conn.profileId;
+        option.textContent = conn.displayName + "（" + conn.host + ":" + conn.port + "）";
+        select.appendChild(option);
+      }
+      if (state.connections.length === 0) {
+        var empty = document.createElement("option");
+        empty.value = "";
+        empty.textContent = t("connNone");
+        select.appendChild(empty);
+      }
+    }
+    select.value = state.selectedProfileId;
+    select.disabled = state.connections.length === 0;
+    el("connection-meta").textContent = selectedConnectionMeta();
+  }
+
+  /** 日志区全量渲染（行数有限，重建成本可忽略）。进度行独立元素，轮询时原地更新。 @returns {void} */
+  function renderLog() {
+    var log = el("log");
+    log.textContent = "";
+    if (state.logLines.length === 0 && state.currentProgress === null) {
+      var empty = document.createElement("div");
+      empty.className = "log-empty";
+      empty.textContent = t("logEmpty");
+      log.appendChild(empty);
+      return;
+    }
+    for (var i = 0; i < state.logLines.length; i += 1) {
+      log.appendChild(buildLogLine(state.logLines[i]));
+    }
+    if (state.currentProgress !== null) {
+      log.appendChild(buildLogLine(state.currentProgress, "progress"));
+    }
+    log.scrollTop = log.scrollHeight; // 自动滚动到底部
+  }
+
+  /**
+   * 构造一行日志 DOM。
+   * @param {{seq: number, stream: string, text: string}} line 日志行或进度帧
+   * @param {string} [extraClass] 附加样式类
+   * @returns {HTMLElement} 行元素
+   */
+  function buildLogLine(line, extraClass) {
+    var div = document.createElement("div");
+    div.className = "log-line" + (line.stream === "err" ? " err" : "")
+      + (extraClass !== undefined ? " " + extraClass : "");
+    div.textContent = line.text;
+    return div;
+  }
+
+  /** 全量重渲染。 @returns {void} */
+  function render() {
+    syncForm();
+    renderLog();
+  }
+
+  // ---------------------------------------------------------------- 事件绑定
+  /** 绑定表单事件（一次性）。 @returns {void} */
+  function bindEvents() {
+    var radios = document.querySelectorAll('input[name="mode"]');
+    for (var i = 0; i < radios.length; i += 1) {
+      radios[i].addEventListener("change", function (event) {
+        state.mode = event.target.value === "manual" ? "manual" : "saved";
+        render();
+      });
+    }
+    el("connection").addEventListener("change", function (event) {
+      state.selectedProfileId = event.target.value;
+      render();
+    });
+    el("use-proxy").addEventListener("change", function (event) {
+      state.useProxy = event.target.checked;
+      render();
+    });
+    el("form").addEventListener("submit", function (event) {
+      event.preventDefault();
+      void startDeploy();
+    });
+    el("cancel").addEventListener("click", function () { void cancelDeploy(); });
+    el("open-cache").addEventListener("click", function () { void openCacheDir(); });
+    ["version", "host", "node-version"].forEach(function (id) {
+      el(id).addEventListener("input", function () { syncForm(); });
+    });
+  }
+
+  // ---------------------------------------------------------------- 启动
+  /** 入口：等宿主握手 → 跟随主题语言 → 绑定事件 → 拉取默认值。 @returns {Promise<void>} */
+  async function boot() {
+    render();
+    if (window.zcode === undefined) {
+      state.error = t("unsupported");
+      render();
+      return;
+    }
+    try {
+      await window.zcode.ready();
+    } catch (error) {
+      state.error = errorText(error);
+      render();
+      return;
+    }
+    onHostUpdate();
+    bindEvents();
+    window.zcode.subscribe(onHostUpdate);
+    await loadDefaults();
+  }
+  void boot();
+})();
+</script>
+</body>
+</html>

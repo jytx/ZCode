@@ -1,0 +1,23 @@
+{
+  "name": "zcode-server-deploy",
+  "version": "0.2.1",
+  "description": "ZCode 远程接入 server 一键部署：把匹配版本的 server 包与 glibc 2.17 兼容 Node 部署到 CentOS 7 服务器，支持选择已存远程连接、手动输入 IP/端口、代理开关与默认版本号。",
+  "mcpServers": {
+    "app": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${ZCODE_PLUGIN_ROOT}/server/index.mjs"]
+    }
+  },
+  "ui": {
+    "surfaces": [
+      {
+        "id": "deploy",
+        "title": { "en": "Server Deploy", "zh-CN": "Server 部署" },
+        "server": "app",
+        "resourceUri": "ui://zcode-server-deploy/index.html",
+        "availability": "session"
+      }
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "zcode-server-deploy",
+  "version": "0.2.1",
+  "private": true,
+  "type": "module",
+  "description": "ZCode 远程接入 server 一键部署 UI 插件：CentOS 7（glibc 2.17）server 部署面板。零第三方依赖，无构建链。"
+}
