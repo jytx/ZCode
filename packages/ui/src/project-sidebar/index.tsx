@@ -87,13 +87,14 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
     groups,
     deviceNames,
     revealRequest,
+    revealTask,
     finishReveal,
   } = useProjectDirectory();
   const { tree, pin } = useProjectPinIntent(authoritativeTree);
   const remoteSync = useProjectRemoteSync(directory);
   const diagnostics = useProjectConnectionDiagnostics(directory, props, hostReadErrors);
   const navigateToTask = useProjectTaskNavigation(props, tree, remoteService);
-  useAppControlNavigation(props, tree, navigateToTask);
+  useAppControlNavigation(props, tree, navigateToTask, revealTask);
   const onSelectTask = useCallback<ProjectSidebarProps["onSelectTask"]>(
     (...args) => {
       void navigateToTask(...args);
