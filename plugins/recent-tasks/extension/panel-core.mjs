@@ -41,7 +41,7 @@
     zh: {
       title: "最近任务", search: "搜索标题或目录", showArchived: "显示已归档", count: "{n} 个任务",
       more: "还有 {n} 条", opening: "打开中…", grouped: "分组显示",
-      today: "今天", recent: "3天前", older: "上月",
+      today: "今天", recent: "3天内", older: "更早",
       untitled: "未命名任务", running: "运行中", attention: "待处理", connecting: "正在读取任务列表…",
       emptyTitle: "没有任务", emptyHint: "新任务会自动出现在这里。", noMatch: "没有匹配的任务",
       needGrant: "需要授权后才能读取任务列表。", grant: "授权", listFailed: "任务列表暂时读不到（{code}）。",
@@ -52,7 +52,7 @@
     en: {
       title: "Recent tasks", search: "Search titles or folders", showArchived: "Show archived", count: "{n} tasks",
       more: "{n} more", opening: "Opening…", grouped: "Group by time",
-      today: "Today", recent: "3 days ago", older: "Last month",
+      today: "Today", recent: "Within 3 days", older: "Earlier",
       untitled: "Untitled task", running: "Running", attention: "Needs attention", connecting: "Loading tasks…",
       emptyTitle: "No tasks", emptyHint: "New tasks show up here automatically.", noMatch: "No matching tasks",
       needGrant: "Authorization is needed to read the task list.", grant: "Authorize",

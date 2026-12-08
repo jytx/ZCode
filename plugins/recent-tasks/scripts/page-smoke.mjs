@@ -157,7 +157,7 @@ const cases = [
     }
   }],
 
-  ["勾上分组显示：按今天/3天前/上月分桶", async () => {
+  ["勾上分组显示：按今天/3天内/更早分桶", async () => {
     const flat = [
       row("a", "今天的事", "idle", { bucket: "today" }),
       row("b", "三天前的事", "idle", { bucket: "recent" }),
@@ -176,8 +176,8 @@ const cases = [
     assert.equal(groups[0].children[0].children[0].textContent, "今天");
     assert.equal(groups[0].children[0].children[1].textContent, "2");
     assert.equal(groups[0].children[1].children.length, 2, "今天桶里两行");
-    assert.equal(groups[1].children[0].children[0].textContent, "3天前");
-    assert.equal(groups[2].children[0].children[0].textContent, "上月");
+    assert.equal(groups[1].children[0].children[0].textContent, "3天内");
+    assert.equal(groups[2].children[0].children[0].textContent, "更早");
     // 取消勾选回到平铺。
     element(doc, "grouped").checked = false;
     element(doc, "grouped").dispatch("change");
@@ -186,12 +186,12 @@ const cases = [
 
   ["扩展进程是旧版本：没有时间桶时按更新时间兜底分桶", async () => {
     // 回归：扩展入口改动要重启才生效，旧扩展进程的视图模型里没有时间桶字段。
-    // 页面这时用行里的更新时间自己算一次，否则勾上分组会全部落进「上月」。
+    // 页面这时用行里的更新时间自己算一次，否则勾上分组会全部落进「更早」。
     const startOfToday = new Date().setHours(0, 0, 0, 0);
     const flat = [
       { ...row("a", "今天的事", "idle"), bucket: undefined, updatedAt: new Date(startOfToday + 3600000).toISOString() },
-      { ...row("b", "三天前的事", "idle"), bucket: undefined, updatedAt: new Date(startOfToday - 2 * 86400000).toISOString() },
-      { ...row("c", "上个月的事", "idle"), bucket: undefined, updatedAt: new Date(startOfToday - 20 * 86400000).toISOString() },
+      { ...row("b", "三天内的事", "idle"), bucket: undefined, updatedAt: new Date(startOfToday - 2 * 86400000).toISOString() },
+      { ...row("c", "更早的事", "idle"), bucket: undefined, updatedAt: new Date(startOfToday - 20 * 86400000).toISOString() },
     ];
     const { doc } = await mount({ model: model({ flat }), tools: {} });
     element(doc, "grouped").checked = true;
@@ -199,8 +199,8 @@ const cases = [
     const groups = element(doc, "list").children[0].children;
     assert.equal(groups.length, 3);
     assert.equal(groups[0].children[0].children[0].textContent, "今天");
-    assert.equal(groups[1].children[0].children[0].textContent, "3天前");
-    assert.equal(groups[2].children[0].children[0].textContent, "上月");
+    assert.equal(groups[1].children[0].children[0].textContent, "3天内");
+    assert.equal(groups[2].children[0].children[0].textContent, "更早");
   }],
 
   ["点击后显示打开中，同一条不重复发起", async () => {

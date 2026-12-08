@@ -133,7 +133,7 @@ export function workspaceKey(session) {
  * @property {TaskRow["status"]} status
  * @property {string} [updatedAt]
  * @property {string} timeText 相对时间的显示文案（扩展侧算好，页面不重复实现本地化）
- * @property {"today" | "recent" | "older"} bucket 时间桶：今天 / 3 天前 / 上月
+ * @property {"today" | "recent" | "older"} bucket 时间桶：今天 / 3 天内 / 更早
  * @property {boolean} pinned
  * @property {boolean} archived
  * @property {boolean} unread 宿主标记的未读（与桌面侧栏蓝点同一份数据）
@@ -170,7 +170,7 @@ export function countUnread(rows) {
 }
 
 /**
- * 时间桶：今天、3 天前、上月（更早的都归到上月这一档）。
+ * 时间桶：今天、3 天内、更早（更早的都归到最后一档）。
  *
  * 边界按本地时区的今天零点算：今天之内归第一档，往前 72 小时归第二档，
  * 再早的都归第三档。三档覆盖全部时间，不会漏掉任何一行。
