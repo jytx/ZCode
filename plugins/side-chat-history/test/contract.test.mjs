@@ -57,6 +57,29 @@ describe("扩展 → 页面 契约", () => {
     expect(model.items[0].preview).toBe(HOST_ITEMS[0].lastMessagePreview);
   });
 
+  it("旧扩展进程产出的视图模型（带片段字段）喂给页面也正常", async () => {
+    // 升级过程里两种扩展进程会并存：更新插件后扩展进程还没重启时，它仍在产出带片段字段的旧形状。
+    // 页面只认 title / preview 原文，两种形状都要能渲染，不能出现「标题与预览整行消失」。
+    const mock = createMockContext({ items: HOST_ITEMS });
+    const model = await readViewModelAfterOpen(mock, () => {});
+    const legacyModel = {
+      ...model,
+      items: model.items.map((item) => ({
+        ...item,
+        titleSegments: [{ kind: "strong", text: item.title }],
+        previewSegments: [{ kind: "text", text: item.preview }],
+      })),
+    };
+    const { doc } = await mount({ model: legacyModel });
+    const body = rowAt(doc, 0).children[0];
+    expect(body.children[0].textContent).toBe(HOST_ITEMS[0].firstQuestion);
+    // 预览渲染后是去掉标记的纯文本，节点仍是加粗 + 行内代码。
+    expect(body.children[1].textContent).toBe(
+      "3000 端口是 link-front 的 Vite 开发服务，由项目脚本 scripts/devlocal-vite.sh 启动。",
+    );
+    expect(tagsOf(body.children[1])).toEqual(["STRONG", "TEXT", "CODE", "TEXT"]);
+  });
+
   it("真实扩展产出的视图模型喂给真实页面：标题与预览都渲染成富文本", async () => {
     const mock = createMockContext({ items: HOST_ITEMS });
     const model = await readViewModelAfterOpen(mock, () => {});
