@@ -5,6 +5,7 @@ import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
+  type Ref,
 } from "react";
 import type { useSortable } from "@dnd-kit/sortable";
 import { ChevronRight, Folder } from "lucide-react";
@@ -135,6 +136,15 @@ export interface FolderHeaderDrag {
 export type FolderHeaderDrop = "before" | "after" | "into";
 
 /**
+ * 目录标题行的高度。
+ *
+ * 落点判定按标题行分段：目录的可排序节点是整棵子树，直接用它的矩形会把指针位置
+ * 判到上半段去。子树 div 的顶边就是标题行的顶边（标题是它的第一个子元素，没有外边距），
+ * 所以标题矩形 = 子树顶边 + 这个高度。
+ */
+export const FOLDER_HEADER_HEIGHT = 32;
+
+/**
  * 分组标题行：折叠箭头、名称、计数。
  *
  * 目录与「未归类」分组共用。结构与分组标题一致：整行同时是折叠按钮、拖拽手柄和
@@ -151,6 +161,8 @@ export function FolderHeader({
   editing,
   drag,
   drop = null,
+  dropId,
+  headerRef,
   className,
   style,
   ...rest
@@ -170,7 +182,22 @@ export function FolderHeader({
   drag?: FolderHeaderDrag | null;
   /** 落点提示。 */
   drop?: FolderHeaderDrop | null;
-} & ComponentProps<"div">) {
+  /**
+   * 这一行作为落点时的标识，与拖拽库的落点 id 一致。
+   *
+   * 落点判定要读拖动开始时这一行的位置：让位动画会让它实时移动，
+   * 用移动后的位置和指针位置比较会判错段。
+   */
+  dropId?: string;
+  /**
+   * 标题行的 DOM 引用。
+   *
+   * 落点判定要用标题行自己的矩形：目录的可排序节点是整个子树，容器矩形比标题行高得多。
+   * 这里显式传引用，不用 ref 转发——函数组件收不到 ref，传了也是空的；
+   * 也因此不能把它混进 DOM 属性的透传里，否则会覆盖掉落点用的引用。
+   */
+  headerRef?: Ref<HTMLDivElement>;
+} & Omit<ComponentProps<"div">, "ref">) {
   const { intl } = useZCodeIntl();
   const line = drop === "before" || drop === "after" ? drop : null;
   const toggleOnKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -182,6 +209,7 @@ export function FolderHeader({
   return (
     <div
       {...rest}
+      ref={headerRef}
       {...(drag?.attributes ?? {})}
       {...(drag?.listeners ?? {})}
       // 拖拽激活时 dnd-kit 会标 aria-disabled：那只表示「此刻不能再拖」，不代表这一行不能折叠，
@@ -194,15 +222,20 @@ export function FolderHeader({
       })}
       aria-expanded={!collapsed}
       data-testid={`${testId}-row`}
+      data-folder-drop-id={dropId}
       data-drop-position={line ?? undefined}
       data-drop-into={drop === "into" ? "true" : undefined}
       className={cn(
-        "relative mx-2 flex h-8 min-w-0 items-center gap-1 rounded-lg pr-1 hover:bg-surface-hover",
+        "relative mx-2 flex min-w-0 items-center gap-1 rounded-lg pr-1 hover:bg-surface-hover",
         drag && "touch-none",
         drop === "into" && "bg-accent",
         className,
       )}
-      style={{ ...style, paddingLeft: ROW_PADDING_LEFT + folderIndent(level) }}
+      style={{
+        ...style,
+        height: FOLDER_HEADER_HEIGHT,
+        paddingLeft: ROW_PADDING_LEFT + folderIndent(level),
+      }}
       onClick={editing ? undefined : onToggle}
       onKeyDown={
         editing

@@ -21,14 +21,23 @@ export type FolderTreeDrop =
       members: string[];
       anchor: FolderDropAnchor | null;
     }
-  | { kind: "sortFolder"; siblingIds: readonly string[]; activeId: string; overId: string };
+  | {
+      kind: "sortFolder";
+      siblingIds: readonly string[];
+      activeId: string;
+      overId: string;
+      position: "before" | "after";
+    }
+  /** 把目录移进另一个目录；parentId 为 null 表示提到最外层。 */
+  | { kind: "moveFolder"; folderId: string; parentId: string | null };
 
 const NONE: FolderTreeDrop = { kind: "none" };
 
 /**
  * 把拖拽结束时的落点翻译成命令。
  *
- * 拖目录：落在同级目录标题上才排序，落回自己、别的层级或别处都不产生变更。
+ * 拖目录：落在目录标题的中部表示放进它（成为子目录），落在上、下边缘表示在同级里排序。
+ *   跨层级只有「放进��」一种结果，不同层级之间没有前后顺序可言。
  * 拖项目：落在目录或「未归类」标题上表示放进去并排到最后；落在项目行上，
  *   同一容器内按原顺序命令排序，跨容器则移过去并排在那一行的前后。
  */
@@ -37,6 +46,8 @@ export function resolveFolderTreeDrop(input: {
   over: FolderTreeDropTarget | null;
   /** 落在项目行的上沿还是下沿，只对跨容器的落点有意义。 */
   position: "before" | "after";
+  /** 落在目录标题的上沿、中部还是下沿：排序的前后，或放进它。 */
+  folderPosition: "before" | "after" | "into";
   /** 某个容器（目录 id 或「未归类」）当前成员，按显示顺序。 */
   membersOf(scope: string): VirtualProject[];
   /** 某个目录的同级目录 id，按显示顺序。 */
@@ -45,15 +56,21 @@ export function resolveFolderTreeDrop(input: {
   const { active, over } = input;
   if (!over || over.id === active.id) return NONE;
 
-  // 碰撞检测已经只把同级目录标题作为落点；这里再核对一次，
-  // 即使过滤被绕过，也不会把目录排进别的层级或自己的子树。
   if (isFolderDragData(active.data)) {
-    if (!isFolderDragData(over.data) || over.data.parentId !== active.data.parentId) return NONE;
+    // 目录只能落在目录标题上：项目行不是目录的落点。
+    if (!isFolderDragData(over.data)) return NONE;
+    const sameLevel = over.data.parentId === active.data.parentId;
+    // 跨层级时边缘位置没有前后顺序可言，一律当作放进它。
+    const place = sameLevel ? input.folderPosition : "into";
+    if (place === "into") {
+      return { kind: "moveFolder", folderId: active.data.folderId, parentId: over.data.folderId };
+    }
     return {
       kind: "sortFolder",
       siblingIds: input.siblingsOf(active.data.folderId),
       activeId: active.data.folderId,
       overId: over.data.folderId,
+      position: place,
     };
   }
 

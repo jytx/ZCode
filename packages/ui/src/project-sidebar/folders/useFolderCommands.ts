@@ -13,7 +13,11 @@ import {
   renameFolder,
   setFoldersCollapsed,
 } from "@/project-sidebar/folders/folders.js";
-import { moveFolderOrder, placeProjectInFolder } from "@/project-sidebar/folders/drag/moves.js";
+import {
+  moveFolderOrder,
+  moveFolderInto,
+  placeProjectInFolder,
+} from "@/project-sidebar/folders/drag/moves.js";
 
 /**
  * 目录命令：状态仍由侧栏偏好 owner 持有，这里只把变更交给它，不另存一份数据。
@@ -98,11 +102,31 @@ export function useFolderCommands(
     [change],
   );
   const reorderFolders = useCallback(
-    (siblingIds: readonly string[], activeId: string, overId: string): void => {
+    (
+      siblingIds: readonly string[],
+      activeId: string,
+      overId: string,
+      position: "before" | "after",
+    ): void => {
       change((previous) => ({
         ...previous,
-        folders: moveFolderOrder(previous.folders, siblingIds, activeId, overId),
+        folders: moveFolderOrder(previous.folders, siblingIds, activeId, overId, position),
       }));
+    },
+    [change],
+  );
+  // 拖动目录落进另一个目录：改父级、排到新父级最后，并展开目标目录让结果可见。
+  const moveFolder = useCallback(
+    (folderId: string, parentId: string | null): void => {
+      change((previous) => {
+        const folders = moveFolderInto(previous.folders, folderId, parentId);
+        if (folders === previous.folders) return previous;
+        const expanded =
+          parentId && folders.some((folder) => folder.id === parentId && folder.collapsed)
+            ? setFoldersCollapsed(folders, [parentId], false)
+            : folders;
+        return { ...previous, folders: expanded };
+      });
     },
     [change],
   );
@@ -119,6 +143,7 @@ export function useFolderCommands(
       expandChain,
       move,
       reorderFolders,
+      moveFolder,
     }),
     [
       folders,
@@ -131,6 +156,7 @@ export function useFolderCommands(
       expandChain,
       move,
       reorderFolders,
+      moveFolder,
     ],
   );
 }

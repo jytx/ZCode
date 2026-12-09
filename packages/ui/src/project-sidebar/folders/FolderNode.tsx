@@ -13,11 +13,8 @@ import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import type { ProjectFolderTreeNode } from "@/project-sidebar/folders/contract.js";
 import { withinContextStrategy } from "@/project-sidebar/folders/drag/collision.js";
-import {
-  folderDragId,
-  isFolderDragData,
-  type FolderDragData,
-} from "@/project-sidebar/folders/drag/dragData.js";
+import { folderDragId, type FolderDragData } from "@/project-sidebar/folders/drag/dragData.js";
+import { useFolderDropHint } from "@/project-sidebar/folders/drag/FolderDndContext.js";
 import { useStableIds } from "@/project-sidebar/folders/drag/useStableIds.js";
 import { projectKey } from "@/project-sidebar/projectKey.js";
 import {
@@ -64,7 +61,7 @@ export function FolderNode({
   const folder = node.folder;
   // 手机远控不提供拖拽；行内改名时暂停，避免选中文字的手势变成拖动。
   const dragDisabled = hidden || renaming;
-  const headerRef = useRef<HTMLElement | null>(null);
+  const headerRef = useRef<HTMLDivElement | null>(null);
   const dragId = folderDragId(folder.id);
   const dragData = useMemo<FolderDragData>(
     () => ({ dragType: "folder", folderId: folder.id, parentId, header: headerRef }),
@@ -78,14 +75,10 @@ export function FolderNode({
     transform,
     transition,
     isDragging,
-    active,
-    activeIndex,
-    index,
-    isOver,
   } = useSortable({ id: dragId, data: dragData, disabled: dragDisabled });
-  // 标题行同时是拖拽的激活点和碰撞判定用的矩形来源；排序节点仍是整个子树，让位才让得出子树的高度。
+  // 标题行同时是拖拽的激活点和落点判定用的矩形来源；排序节点仍是整个子树，让位才让得出子树的高度。
   const setTitleRef = useCallback(
-    (element: HTMLElement | null) => {
+    (element: HTMLDivElement | null) => {
       headerRef.current = element;
       setActivatorNodeRef(element);
     },
@@ -95,17 +88,10 @@ export function FolderNode({
   const childIds = useStableIds(node.children.map((child) => folderDragId(child.folder.id)));
   // 与项目行 useSortable 的 id 同源，否则排序上下文认不出这些行。
   const projectKeys = useStableIds(node.projects.map(projectKey));
-  const draggingFolder = active !== null && isFolderDragData(active.data.current);
-  // 目录只在同级之间排序，次序比较与让位动画一致；项目落到标题上则表示「放进去」。
-  // 拖动刚开始时落点是自己，不算有效落点，不在自己身上画线。
-  const drop: FolderHeaderDrop | null =
-    !isOver || !active || isDragging || active.id === dragId
-      ? null
-      : draggingFolder
-        ? activeIndex > index
-          ? "before"
-          : "after"
-        : "into";
+  // 落点提示由拖拽上下文统一给出：命中上沿、中部或下沿，分别是排到它前面、放进它、排到它后面。
+  // 提示与松手后的结果同源，不会出现「提示能放进去、松手却排序了」。
+  const hintZone = useFolderDropHint(dragId);
+  const drop: FolderHeaderDrop | null = isDragging ? null : hintZone;
   const handleDelete = async () => {
     const ok = await confirm({
       title: msg("folder.deleteTitle"),
@@ -137,7 +123,8 @@ export function FolderNode({
       <ContextMenu modal={false}>
         <ContextMenuTrigger asChild>
           <FolderHeader
-            ref={setTitleRef}
+            headerRef={setTitleRef}
+            dropId={dragId}
             level={node.depth}
             collapsed={folder.collapsed}
             count={node.projects.length}

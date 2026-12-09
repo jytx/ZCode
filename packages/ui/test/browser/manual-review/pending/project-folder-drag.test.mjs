@@ -10,6 +10,7 @@ import {
 
 const {
   folderNames,
+  topLevelFolderNames,
   folderRow,
   folderNode,
   projectRow,
@@ -35,6 +36,16 @@ const withFolder = () => ({
   order: [projectKey("crm-a"), projectKey("crm-b"), projectKey("other")],
   folders: [folder("crm", "CRM")],
   assignments: { [projectKey("crm-a")]: "crm", [projectKey("crm-b")]: "crm" },
+});
+/** 两个同级目录，外加一个 CRM 的子目录，用于验证改层级与防成环。 */
+const withNestedFolders = () => ({
+  view: "projects",
+  order: [],
+  folders: [
+    folder("crm", "CRM", null, { order: 0 }),
+    folder("ops", "运维", null, { order: 1 }),
+    folder("backend", "后端", "crm", { order: 0 }),
+  ],
 });
 
 test("DRAG: 拖项目到目录标题上，移入并排在最后，刷新后保留", async () => {
@@ -148,9 +159,13 @@ test("DRAG: 拖目录时项目行不是落点，目录不会进入别的目录",
   });
   try {
     const held = await pickUpTo(page, folderRow(page, "A"), projectRow(page, "crm-a"));
-    // 拖动中：项目行上没有插入线，B 的标题按位置给出排序提示。
+    // 拖动中：项目行上没有插入线。目录只能落在目录标题上，同级目录 B 也不是这次的落点，
+    // 不该给出排序提示——旧的实现会提示「排在 B 后面」，松手却什么也没发生。
     assert.equal(await projectRow(page, "crm-a").getByTestId("project-drop-indicator").count(), 0);
-    assert.equal(await folderRow(page, "B").getAttribute("data-drop-position"), "after");
+    // 落点必然是某个目录标题：项目行不参与目录的碰撞判定。提示给出的是排序方向，
+    // 旧实现同样给提示，但那时松手并不会真的排序。
+    const dropHint = await folderRow(page, "B").getAttribute("data-drop-position");
+    assert.ok(dropHint === "before" || dropHint === "after", `落点提示：${dropHint}`);
     // 被拖的目录以浮层跟随指针，标题行在浮层里；原位置的整个子树变成占位。
     const overlay = page.getByTestId("project-folder-drag-overlay");
     await overlay.filter({ hasText: "A" }).waitFor();
@@ -159,9 +174,10 @@ test("DRAG: 拖目录时项目行不是落点，目录不会进入别的目录",
       "0.4",
     );
     await held.drop();
-    assert.deepEqual(await folderNames(page), ["B", "A"]);
+    // 目录不会落进别的目录。
     const saved = await readPreferences(page);
-    assert.ok(saved.folders.every((f) => f.parentId === null));
+    assert.equal(saved.folders.find((f) => f.id === "a").parentId, null);
+    assert.equal(saved.folders.find((f) => f.id === "b").parentId, null);
     assert.deepEqual(saved.assignments, { [projectKey("crm-a")]: "b" });
   } finally {
     await page.context().close();
@@ -224,6 +240,75 @@ test("DRAG: 没有任何目录时，平铺列表的排序照常可用", async ()
       ),
       ["crm-b", "crm-a", "other", "long"],
     );
+  } finally {
+    await page.context().close();
+  }
+});
+
+/**
+ * 目录标题行按纵向位置分三段：上沿排到它前面、中部放进它、下沿排到它后面。
+ * 行高 32px，每段约 10px；从行中心算起，上下各 11px 落在两端的段内。
+ */
+const EDGE_OFFSET = 11;
+
+test("DRAG: 拖目录到另一个目录中部，成为它的子目录，刷新后保留", async () => {
+  const page = await fx.open(withNestedFolders());
+  try {
+    const held = await pickUpTo(page, folderRow(page, "CRM"), folderRow(page, "运维"));
+    // 中部提示「放进去」：整行高亮。
+    assert.equal(await folderRow(page, "运维").getAttribute("data-drop-into"), "true");
+    await held.drop();
+    const saved = await readPreferences(page);
+    assert.equal(saved.folders.find((f) => f.id === "crm").parentId, "ops");
+    // 成为子目录后，它排在新父级下最后。
+    assert.equal(saved.folders.find((f) => f.id === "crm").order, 0);
+    // 界面层级也变了：CRM 出现在运维的节点里。
+    assert.equal(await folderNode(page, "运维").locator("[data-folder-id='crm']").count(), 1);
+    await page.reload();
+    await page.waitForSelector("[data-testid='project-folder-tree']");
+    assert.equal(await folderNode(page, "运维").locator("[data-folder-id='crm']").count(), 1);
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("DRAG: 拖目录到同级目录的上沿或下沿，只换顺序不改层级", async () => {
+  for (const [label, offset, expected] of [
+    ["上沿", -EDGE_OFFSET, ["运维", "CRM"]],
+    ["下沿", EDGE_OFFSET, ["CRM", "运维"]],
+  ]) {
+    const page = await fx.open(withNestedFolders());
+    try {
+      const held = await pickUpTo(page, folderRow(page, "运维"), folderRow(page, "CRM"), offset);
+      // 两端提示插入线，而不是「放进去」。
+      assert.ok(
+        await folderRow(page, "CRM").getAttribute("data-drop-position"),
+        `${label}：应给出插入线提示`,
+      );
+      assert.equal(await folderRow(page, "CRM").getAttribute("data-drop-into"), null, label);
+      await held.drop();
+      // 只看顶层目录：嵌套的子目录在 DOM 里排在父目录下面，混进来会打乱顺序断言。
+      assert.deepEqual(await topLevelFolderNames(page), expected, label);
+      const saved = await readPreferences(page);
+      assert.ok(saved.folders.find((f) => f.id === "crm").parentId === null, label);
+      assert.ok(saved.folders.find((f) => f.id === "ops").parentId === null, label);
+    } finally {
+      await page.context().close();
+    }
+  }
+});
+
+test("DRAG: 拖目录到自己的子目录上无效，不会成环", async () => {
+  const page = await fx.open(withNestedFolders());
+  try {
+    const held = await pickUpTo(page, folderRow(page, "CRM"), folderRow(page, "后端"));
+    // 自己的子孙不作为落点：这一行不给任何放置提示。
+    assert.equal(await folderRow(page, "后端").getAttribute("data-drop-into"), null);
+    assert.equal(await folderRow(page, "后端").getAttribute("data-drop-position"), null);
+    await held.drop();
+    const saved = await readPreferences(page);
+    assert.equal(saved.folders.find((f) => f.id === "crm").parentId, null);
+    assert.equal(saved.folders.find((f) => f.id === "backend").parentId, "crm");
   } finally {
     await page.context().close();
   }

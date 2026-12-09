@@ -51,11 +51,17 @@ function isFolderContainer(container: DroppableContainer): boolean {
 /**
  * 按「正在拖的是什么」过滤落点，并让目录按标题行参与碰撞。
  *
- * 拖目录时只认同级目录标题：别的层级、自己的子孙目录和项目行都不会成为落点，
- * 所以拖动目录不会改变层级，也不可能把自己的祖先拖进自己的子树。
+ * 拖目录时，同级的目录标题用来排序，别的层级的目录标题用来「放进��」；
+ * 自己和自己的子孙不能成为落点，否则父子关系会成环。
  * 拖项目时项目行与目录标题都可以落，只需要把目录的落点范围收窄到标题行。
  */
-export const folderTreeCollisionDetection: CollisionDetection = (args) => {
+export const folderTreeCollisionDetection = (
+  args: Parameters<CollisionDetection>[0],
+  options: {
+    /** 候选目录是不是另一个目录的子孙（含自身）。 */
+    isDescendant(candidateId: string, ancestorId: string): boolean;
+  },
+): ReturnType<CollisionDetection> => {
   const containersById = new Map(args.droppableContainers.map((c) => [c.id, c] as const));
   const droppableRects: typeof args.droppableRects = new Map();
   for (const [id, rect] of args.droppableRects) {
@@ -88,7 +94,10 @@ export const folderTreeCollisionDetection: CollisionDetection = (args) => {
     droppableContainers: dragged
       ? args.droppableContainers.filter((container) => {
           const target = isFolderDragData(container.data.current) ? container.data.current : null;
-          return target !== null && target.parentId === dragged.parentId;
+          // 目录只能落在目录标题上；自己和自己的子孙不能成为落点。
+          if (target === null) return false;
+          if (target.folderId === dragged.folderId) return false;
+          return !options.isDescendant(target.folderId, dragged.folderId);
         })
       : args.droppableContainers,
   });

@@ -85,6 +85,16 @@ const folderNames = (page) =>
     .locator("[data-testid='project-folder-name']")
     .evaluateAll((nodes) => nodes.map((node) => node.textContent));
 
+/** 顶层目录的名字，按显示顺序；嵌套的子目录不在其中。 */
+const topLevelFolderNames = (page) =>
+  page
+    .locator("[data-testid='project-folder-tree'] > [data-testid='project-folder-node']")
+    .evaluateAll((nodes) =>
+      nodes.map(
+        (node) => node.querySelector("[data-testid='project-folder-name']")?.textContent ?? "",
+      ),
+    );
+
 /** 按名称定位目录标题行；行内只有自己的名称，嵌套目录不会互相命中。 */
 const folderRow = (page, name) =>
   page
@@ -184,6 +194,7 @@ async function drag(page, from, to, offsetY = 0) {
 
 export const helpers = {
   folderNames,
+  topLevelFolderNames,
   folderRow,
   folderNode,
   folderArrow,

@@ -70,8 +70,18 @@ export interface FolderPreferenceSlice {
     members: readonly string[],
     anchor: FolderDropAnchor | null,
   ): void;
-  /** 在同级目录之间移动顺序；siblingIds 是同级目录按显示顺序的 id。 */
-  reorderFolders(siblingIds: readonly string[], activeId: string, overId: string): void;
+  /** 在同级目录之间移动顺序；siblingIds 是同级目录按显示顺序的 id，position 落在目标前还是后。 */
+  reorderFolders(
+    siblingIds: readonly string[],
+    activeId: string,
+    overId: string,
+    position: "before" | "after",
+  ): void;
+  /**
+   * 把目录移进另一个目录（parentId 为 null 表示提到最外层）。
+   * 落进自己或自己的子孙是非法操作，命令会忽略。目标目录折叠时一并展开，让结果立刻可见。
+   */
+  moveFolder(folderId: string, parentId: string | null): void;
 }
 
 /** 项目落到目录里的位置：某个项目的前后；没有锚点时追加到目录最后一名之后。 */
@@ -95,7 +105,14 @@ export interface FolderPreferenceData {
 /** 目录上下文下发的命令：切片里除 expandChain 以外的部分，与偏好实现共用同一份签名。 */
 export type FolderCommands = Pick<
   FolderPreferenceSlice,
-  "assign" | "create" | "rename" | "remove" | "setCollapsed" | "move" | "reorderFolders"
+  | "assign"
+  | "create"
+  | "rename"
+  | "remove"
+  | "setCollapsed"
+  | "move"
+  | "reorderFolders"
+  | "moveFolder"
 >;
 
 /** 目录菜单里的一个可选目标（目录或未归类）。 */

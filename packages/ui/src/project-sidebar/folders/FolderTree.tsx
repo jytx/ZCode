@@ -11,10 +11,12 @@ import { withinContextStrategy } from "@/project-sidebar/folders/drag/collision.
 import {
   UNGROUPED_SCOPE,
   folderDragId,
-  isProjectDragData,
   type FolderTreeDragData,
 } from "@/project-sidebar/folders/drag/dragData.js";
-import { FolderDndContext } from "@/project-sidebar/folders/drag/FolderDndContext.js";
+import {
+  FolderDndContext,
+  useFolderDropHint,
+} from "@/project-sidebar/folders/drag/FolderDndContext.js";
 import { useStableIds } from "@/project-sidebar/folders/drag/useStableIds.js";
 import { FolderNode } from "@/project-sidebar/folders/FolderNode.js";
 import {
@@ -45,23 +47,24 @@ function UngroupedGroup({
 }: FolderTreeProps & { projects: VirtualProject[] }) {
   const { intl } = useZCodeIntl();
   const [collapsed, setCollapsed] = useState(false);
-  const { setNodeRef, isOver, active } = useDroppable({
+  const { setNodeRef } = useDroppable({
     id: folderDragId(UNGROUPED_SCOPE),
     data: UNGROUPED_DATA,
   });
   const projectKeys = useStableIds(projects.map(projectKey));
-  // 拖目录时碰撞检测不会给出这个落点；这里仍然只认项目，不依赖那一层过滤。
-  const dropInto = isOver && active !== null && isProjectDragData(active.data.current);
+  // 落点提示由拖拽上下文统一给出，与松手后的结果同源。
+  const dropZone = useFolderDropHint(folderDragId(UNGROUPED_SCOPE));
   return (
     <div data-testid="project-folder-ungrouped">
       <FolderHeader
-        ref={setNodeRef}
+        headerRef={setNodeRef}
+        dropId={folderDragId(UNGROUPED_SCOPE)}
         level={0}
         collapsed={collapsed}
         count={projects.length}
         onToggle={() => setCollapsed((current) => !current)}
         testId="project-folder-ungrouped"
-        drop={dropInto ? "into" : null}
+        drop={dropZone}
         name={
           <span className="min-w-0 flex-1 truncate text-ui-base font-medium text-foreground">
             {intl.formatMessage({ id: "project.folder.ungrouped" })}

@@ -76,6 +76,27 @@ export function relativeDropPosition(
   return dragged.top < target.top ? "before" : "after";
 }
 
+/**
+ * 指针落在目标标题行的哪一段：上沿、中部还是下沿。
+ *
+ * 上沿与下沿表示在同级里排到它前面或后面，中部表示放进它（成为子目录）。
+ * 分段按目标行的高度取三分之一：侧栏行高 32px，每段约 10px。
+ *
+ * 指针位置用被拖标题行的位置近似：抓取点就在标题行上，被拖的是整棵子树时
+ * 只有标题行的位置能代表指针。
+ */
+export function folderDropZone(
+  draggedHeader: { top: number; height: number } | null | undefined,
+  targetHeader: { top: number; height: number } | null | undefined,
+): "before" | "into" | "after" {
+  if (!draggedHeader || !targetHeader || targetHeader.height <= 0) return "into";
+  const pointer = draggedHeader.top + draggedHeader.height / 2;
+  const ratio = (pointer - targetHeader.top) / targetHeader.height;
+  if (ratio < 1 / 3) return "before";
+  if (ratio > 2 / 3) return "after";
+  return "into";
+}
+
 /** 一次拖拽结束时的落点；可能是目录标题、项目行或「未归类」标题。 */
 export interface FolderTreeDropTarget {
   id: UniqueIdentifier;
