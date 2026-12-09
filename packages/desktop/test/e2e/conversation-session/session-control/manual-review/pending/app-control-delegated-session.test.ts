@@ -1,7 +1,11 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ServiceChannels } from "@zcode/shared";
-import { TID_DELEGATED_SESSION_BUBBLE, TID_V4_SESSION_PANE } from "@zcode/shared/test-ids";
+import {
+  TID_CHAT_MODEL_SELECT_TRIGGER,
+  TID_DELEGATED_SESSION_BUBBLE,
+  TID_V4_SESSION_PANE,
+} from "@zcode/shared/test-ids";
 import type { ProjectTree } from "@zcode/services";
 import { clearAppData, DEFAULT_WORKSPACE } from "#e2e/helpers/desktop-app";
 import {
@@ -188,6 +192,23 @@ describe(`${CASE}: delegated session bubble and completion report`, () => {
       },
     );
     assertions.callerSwitchedModel = await getV4ModelConfig();
+    // 修复原因：切模型 helper 收尾按的 Escape 偶发没把模型面板收起，面板的全屏遮罩会挡住后面所有
+    // 真实点击（点气泡时报 element click intercepted）。这里显式等它收起，没收起就再收一次。
+    await browser.waitUntil(
+      async () => {
+        const expanded = await $(`[data-testid="${TID_CHAT_MODEL_SELECT_TRIGGER}"]`).getAttribute(
+          "aria-expanded",
+        );
+        if (expanded !== "true") return true;
+        await browser.keys("Escape");
+        return false;
+      },
+      {
+        timeout: 10_000,
+        interval: 200,
+        timeoutMsg: "SCT10 模型面板没有收起，它的遮罩会挡住后面的点击",
+      },
+    );
 
     // 派发子会话：用受控流同时固定父会话后续流与子会话第一轮，先验证「父会话仍在运行期间
     // 气泡就已立即可见且呈运行态转圈」，再依次放开闸门验证跳转、状态切换与完成回报。
