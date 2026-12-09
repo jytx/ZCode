@@ -60,12 +60,42 @@ export interface FolderPreferenceSlice {
   setCollapsed(id: string, collapsed: boolean): void;
   /** 展开目录及其全部祖先；折叠目录下的项目行不渲染，定位任务前由侧栏直接调用。 */
   expandChain(folderId: string): void;
+  /**
+   * 把项目移到目标目录并排到指定位置，一次写回归属与全局顺序。
+   * members 是目标目录现有成员的项目键（按显示顺序，不含被移动的项目）；folderId 为 null 表示未归类。
+   */
+  move(
+    projectKeyValue: string,
+    folderId: string | null,
+    members: readonly string[],
+    anchor: FolderDropAnchor | null,
+  ): void;
+  /** 在同级目录之间移动顺序；siblingIds 是同级目录按显示顺序的 id。 */
+  reorderFolders(siblingIds: readonly string[], activeId: string, overId: string): void;
+}
+
+/** 项目落到目录里的位置：某个项目的前后；没有锚点时追加到目录最后一名之后。 */
+export interface FolderDropAnchor {
+  key: string;
+  position: "before" | "after";
+}
+
+/**
+ * 侧栏偏好里与目录有关的切片，与顺序、视图等字段存在同一个偏好对象里。
+ * 拖拽移动项目要同时改归属和全局顺序，所以这里也能读写 order。
+ */
+export interface FolderPreferenceData {
+  folders: ProjectFolder[];
+  /** 项目键 → 目录 id；未出现即未归类。 */
+  assignments: Record<string, string>;
+  /** 全局项目顺序，键与 projectKey 一致。 */
+  order: string[];
 }
 
 /** 目录上下文下发的命令：切片里除 expandChain 以外的部分，与偏好实现共用同一份签名。 */
 export type FolderCommands = Pick<
   FolderPreferenceSlice,
-  "assign" | "create" | "rename" | "remove" | "setCollapsed"
+  "assign" | "create" | "rename" | "remove" | "setCollapsed" | "move" | "reorderFolders"
 >;
 
 /** 目录菜单里的一个可选目标（目录或未归类）。 */

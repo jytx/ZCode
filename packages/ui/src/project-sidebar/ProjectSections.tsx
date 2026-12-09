@@ -1,4 +1,4 @@
-import { useContext, type ReactNode } from "react";
+import { useContext } from "react";
 import { ProjectTaskListContext } from "@/project-sidebar/ProjectTaskListContext.js";
 import type {
   ProjectSidebarProps,
@@ -10,6 +10,7 @@ import { selectProjectRows } from "@/project-sidebar/view.js";
 import { ProjectTaskRows } from "@/project-sidebar/ProjectTaskRows.js";
 import { PurposeSections } from "@/project-sidebar/PurposeSections.js";
 import { FolderTree } from "@/project-sidebar/folders/FolderTree.js";
+import type { RenderFolderProject } from "@/project-sidebar/folders/FolderRow.js";
 import type { ProjectFolderNode } from "@/project-sidebar/folders/contract.js";
 export function ProjectSections({
   tree,
@@ -32,7 +33,7 @@ export function ProjectSections({
   directory: RemoteProjectDirectory;
   /** 目录树投影：目录分组视图，未归类项目由树自带。 */
   folderTreeNodes: ProjectFolderNode[];
-  renderProject(project: VirtualProject): ReactNode;
+  renderProject: RenderFolderProject;
   onSelect: ProjectSidebarProps["onSelectTask"];
   refresh(): Promise<void>;
   onCreate(): void;

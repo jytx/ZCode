@@ -55,7 +55,7 @@ export function FolderProvider({
   commands: FolderCommands;
   children: ReactNode;
 }) {
-  const { assign, create, rename, remove, setCollapsed } = commands;
+  const { assign, create, rename, remove, setCollapsed, move, reorderFolders } = commands;
   const [draft, setDraft] = useState<FolderDraft | null>(null);
   // 手机远控没有目录数据：沿用列表上下文的宿主判定，与项目行的拖拽禁用同源。
   const { isWebRemoteControl = false } = useContext(ProjectTaskListContext);
@@ -70,6 +70,8 @@ export function FolderProvider({
       rename,
       remove,
       setCollapsed,
+      move,
+      reorderFolders,
       draftParentId: draft?.parentId,
       requestDraft: (parentId) => setDraft({ parentId, assignProjectKey: null }),
       requestDraftForProject: (projectKeyValue) =>
@@ -85,7 +87,19 @@ export function FolderProvider({
       },
       cancelDraft: () => setDraft(null),
     }),
-    [folders, isWebRemoteControl, assignments, assign, create, rename, remove, setCollapsed, draft],
+    [
+      folders,
+      isWebRemoteControl,
+      assignments,
+      assign,
+      create,
+      rename,
+      remove,
+      setCollapsed,
+      move,
+      reorderFolders,
+      draft,
+    ],
   );
   return <FolderContext.Provider value={value}>{children}</FolderContext.Provider>;
 }

@@ -20,6 +20,17 @@ export function reconcileProjectOrder(
   const existing = new Set(retained);
   return [...new Set([...current.filter((key) => !existing.has(key)), ...retained])];
 }
+/**
+ * 在列表里把 from 位置的元素移到 to 位置，返回新列表；越界或原位时返回副本。
+ * 项目排序与目录排序共用，不改动入参。
+ */
+export function moveItem<T>(items: readonly T[], from: number, to: number): T[] {
+  const moved = [...items];
+  if (from < 0 || to < 0 || from === to || from >= items.length || to >= items.length) return moved;
+  moved.splice(to, 0, moved.splice(from, 1)[0]!);
+  return moved;
+}
+
 export function moveProjectOrder(
   saved: readonly string[],
   section: readonly string[],
@@ -29,8 +40,7 @@ export function moveProjectOrder(
   const from = section.indexOf(active),
     to = section.indexOf(over);
   if (from < 0 || to < 0 || from === to) return [...saved];
-  const moved = [...section];
-  moved.splice(to, 0, moved.splice(from, 1)[0]!);
+  const moved = moveItem(section, from, to);
   const members = new Set(section);
   let index = 0;
   return reconcileProjectOrder(saved, section).map((key) =>

@@ -22,6 +22,11 @@ export function createFolderId(): string {
   return `folder-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/** 目录树节点里的目录（另一种是固定的「未归类」分组）。 */
+export function isFolderNode(node: ProjectFolderNode): node is ProjectFolderTreeNode {
+  return node.type === "folder";
+}
+
 /** 同级排序：order 优先，name 与 id 用于并列时保持稳定顺序。 */
 function compareFolders(left: ProjectFolder, right: ProjectFolder): number {
   if (left.order !== right.order) return left.order - right.order;

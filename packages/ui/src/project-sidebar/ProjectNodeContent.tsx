@@ -60,6 +60,11 @@ const EMPTY_ADDITIONAL_ACTIONS: ProjectRowAction[] = [];
 
 export type ProjectNodeProps = {
   project: VirtualProject;
+  /**
+   * 项目在目录树里所在容器的标识（目录 id，未归类有固定值）。
+   * 只在目录树内传入；置顶区不传。排序提示据此区分「本目录内排序」与「从别的目录拖过来」。
+   */
+  folderScope?: string;
   remoteHost?: RemoteProjectHost;
   deviceLabel?: string;
   hideDeviceName?: boolean;

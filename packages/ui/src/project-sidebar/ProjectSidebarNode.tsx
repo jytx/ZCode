@@ -30,6 +30,7 @@ export function runProjectAction(body: () => Promise<void>) {
 type Props = Pick<
   ProjectNodeProps,
   | "project"
+  | "folderScope"
   | "remoteHost"
   | "deviceLabel"
   | "diagnostics"

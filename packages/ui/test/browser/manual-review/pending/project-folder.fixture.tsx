@@ -1,23 +1,34 @@
 import "@/styles.css";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
+import type { IBroadcastService } from "@zcode/services";
 import type { VirtualProject } from "@/project-sidebar/contract.js";
-import { ProjectFolderIcon } from "@/project-sidebar/ProjectFolderIcon.js";
+import { ProjectSidebarNode } from "@/project-sidebar/ProjectSidebarNode.js";
 import { useProjectSidebarPreferences } from "@/project-sidebar/useProjectSidebarPreferences.js";
-import {
-  FolderProvider,
-  useFolderContext,
-  useMenuClosedFolderDraft,
-} from "@/project-sidebar/folders/FolderProvider.js";
+import { FolderProvider, useFolderContext } from "@/project-sidebar/folders/FolderProvider.js";
 import { FolderTree } from "@/project-sidebar/folders/FolderTree.js";
-import { FolderAssignMenu } from "@/project-sidebar/folders/FolderAssignMenu.js";
 import { buildFolderTree } from "@/project-sidebar/folders/folders.js";
 import { ZCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuTrigger,
-} from "@/components/ui/context-menu.js";
+import { TooltipProvider } from "@/components/ui/tooltip.js";
+import { ServiceProvider } from "@/hooks/useServices.js";
+import { StoreContext } from "@/store/StoreProvider.js";
+import { createZCodeStore } from "@/store/index.js";
+import { TabStoreProvider } from "@/store/TabStoreProvider.js";
+
+const channel = new BroadcastChannel("project-folder-fixture");
+const broadcast: IBroadcastService = {
+  send: async (message) => channel.postMessage(message),
+  onMessage(listener) {
+    const receive = (event: MessageEvent) => listener(event.data);
+    channel.addEventListener("message", receive);
+    return { dispose: () => channel.removeEventListener("message", receive) };
+  },
+  acquireClaim: async () => ({ status: "unavailable" }),
+  commitClaim: async () => {},
+  releaseClaim: async () => {},
+  tryClaim: async () => false,
+};
+const store = createZCodeStore(broadcast);
 
 const PROJECTS: VirtualProject[] = [
   ["crm-a", "CRM-A"],
@@ -29,13 +40,16 @@ const PROJECTS: VirtualProject[] = [
   hostId: "local",
   name,
   nameOverridden: true,
-  roots: [],
+  roots: [{ rootPath: `/work/${id}`, position: 0, isPrimary: true }],
   position: 0,
   pinned: false,
   deleted: false,
   createdAt: 1,
   updatedAt: 1,
 }));
+
+const noop = () => {};
+const refresh = async () => {};
 
 function NewFolderEntry() {
   const { hidden, requestDraft } = useFolderContext();
@@ -47,62 +61,63 @@ function NewFolderEntry() {
 }
 
 /**
- * 项目行只保留真实行的布局骨架（行外边距、图标槽、名称）与「移动到目录」入口，
- * 用来核对目录行与项目行的对齐；真实项目行的其余部分不在本用例范围。
+ * 项目行使用生产组件 ProjectSidebarNode：排序外壳、插入线、右键与「更多」菜单都走真实代码，
+ * 验收覆盖的是实际行为而不是一份替身。只替换外部数据，做法与 project-device-visibility 验收页一致。
  */
-function MockProjectRow({ project: item }: { project: VirtualProject }) {
-  // 与真实项目行一致：「新建目录并移入」要等菜单卸载后才挂载输入框。
-  const menuDraft = useMenuClosedFolderDraft();
-  return (
-    <ContextMenu modal={false}>
-      <ContextMenuTrigger asChild>
-        <div
-          data-testid="mock-project"
-          data-project-id={item.id}
-          className="mx-2 flex h-8 min-w-0 items-center gap-1 rounded-lg pr-1 hover:bg-surface-hover"
-        >
-          <span className="flex min-w-0 flex-1 shrink-0 pl-2.5">
-            <span className="flex size-4 shrink-0 items-center justify-center">
-              <ProjectFolderIcon
-                rootCount={item.roots.length}
-                className="size-4 shrink-0 text-foreground-subtle"
-              />
-            </span>
-            <span className="truncate pl-2 text-ui-base text-foreground-subtle">{item.name}</span>
-          </span>
-        </div>
-      </ContextMenuTrigger>
-      <ContextMenuContent onCloseAutoFocus={menuDraft.handleMenuCloseAutoFocus}>
-        <FolderAssignMenu project={item} afterMenuClose={menuDraft.afterMenuClose} context />
-      </ContextMenuContent>
-    </ContextMenu>
-  );
-}
-
 function Fixture() {
   const projects = useMemo(() => PROJECTS, []);
   const preferences = useProjectSidebarPreferences(projects, false);
   const sorted = preferences.sort(projects);
   const nodes = buildFolderTree(sorted, preferences.folders.list, preferences.folders.assignments);
+  const [expanded, setExpanded] = useState<string[]>([]);
+  const renderProject = (project: VirtualProject, folderScope?: string) => (
+    <ProjectSidebarNode
+      key={project.id}
+      project={project}
+      folderScope={folderScope}
+      isDesktop
+      availability={{ online: true }}
+      tasks={[]}
+      expanded={expanded.includes(project.id)}
+      onExpandedChange={(value) =>
+        setExpanded((current) =>
+          value ? [...current, project.id] : current.filter((id) => id !== project.id),
+        )
+      }
+      onEdit={noop}
+      onViewFiles={refresh}
+      onCreateTask={noop}
+      onSelect={noop}
+      refresh={refresh}
+      remoteActions={() => []}
+    />
+  );
   return (
-    <ZCodeIntlProvider initialLocale="zh-CN">
-      <FolderProvider
-        folders={preferences.folders.list}
-        assignments={preferences.folders.assignments}
-        commands={preferences.folders}
-      >
-        <div className="bg-background text-foreground" style={{ width: 280 }} data-testid="sidebar">
-          <NewFolderEntry />
-          <FolderTree
-            nodes={nodes}
-            renderProject={(item) => <MockProjectRow key={item.id} project={item} />}
-            onReorder={() => {}}
-          />
-        </div>
-      </FolderProvider>
-    </ZCodeIntlProvider>
+    <FolderProvider
+      folders={preferences.folders.list}
+      assignments={preferences.folders.assignments}
+      commands={preferences.folders}
+    >
+      <div className="bg-background text-foreground" style={{ width: 280 }} data-testid="sidebar">
+        <NewFolderEntry />
+        <FolderTree nodes={nodes} renderProject={renderProject} onReorder={preferences.reorder} />
+      </div>
+    </FolderProvider>
   );
 }
 
 const container = document.getElementById("root");
-if (container) createRoot(container).render(<Fixture />);
+if (container)
+  createRoot(container).render(
+    <StoreContext.Provider value={store}>
+      <ServiceProvider services={{} as never}>
+        <ZCodeIntlProvider initialLocale="zh-CN">
+          <TooltipProvider>
+            <TabStoreProvider>
+              <Fixture />
+            </TabStoreProvider>
+          </TooltipProvider>
+        </ZCodeIntlProvider>
+      </ServiceProvider>
+    </StoreContext.Provider>,
+  );

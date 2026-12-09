@@ -287,10 +287,12 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
       over,
     );
   };
-  const renderProject = (project: VirtualProject) => (
+  // folderScope 只在目录树里传入：目录内与未归类的项目带上它，置顶区不传。
+  const renderProject = (project: VirtualProject, folderScope?: string) => (
     <ProjectSidebarNode
       key={projectKey(project)}
       project={project}
+      folderScope={folderScope}
       deviceLabel={deviceNames.get(projectSourceServerId(project) ?? "")}
       remoteHost={directory.hosts.find((host) => host.id === project.hostId)}
       diagnostics={diagnostics.get(project.hostId)}

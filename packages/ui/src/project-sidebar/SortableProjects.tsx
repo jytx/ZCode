@@ -21,6 +21,14 @@ import { projectKey } from "@/project-sidebar/view.js";
 const pointerOptions = { activationConstraint: { distance: 6 } };
 const keyboardOptions = { coordinateGetter: sortableKeyboardCoordinates };
 
+/** 侧栏排序共用的传感器配置：项目排序与目录树的拖拽上下文保持同一套手势。 */
+export function useSidebarSortSensors() {
+  return useSensors(
+    useSensor(PointerSensor, pointerOptions),
+    useSensor(KeyboardSensor, keyboardOptions),
+  );
+}
+
 /** 原因：原生 HTML 拖放只在 drop 后换顺序，缺少旧项目树的相邻行位移动画。 */
 export function SortableProjects({
   projects,
@@ -31,10 +39,7 @@ export function SortableProjects({
   renderProject(project: VirtualProject): ReactNode;
   onReorder(active: string, over: string): void;
 }) {
-  const sensors = useSensors(
-    useSensor(PointerSensor, pointerOptions),
-    useSensor(KeyboardSensor, keyboardOptions),
-  );
+  const sensors = useSidebarSortSensors();
   // 新 items 数组会通过 SortableContext 穿透行 memo；仅成员或顺序变化才发布。
   const selectItemIds = useShallow((items: VirtualProject[]) => items.map(projectKey));
   const itemIds = selectItemIds(projects);

@@ -1,4 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { CSS } from "@dnd-kit/utilities";
+import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { FolderPlus, Pencil, Trash2 } from "lucide-react";
 import {
   ContextMenu,
@@ -9,14 +11,24 @@ import {
 } from "@/components/ui/context-menu.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
-import type { VirtualProject } from "@/project-sidebar/contract.js";
-import { SortableProjects } from "@/project-sidebar/SortableProjects.js";
 import type { ProjectFolderTreeNode } from "@/project-sidebar/folders/contract.js";
+import { withinContextStrategy } from "@/project-sidebar/folders/drag/collision.js";
 import {
+  folderDragId,
+  isFolderDragData,
+  type FolderDragData,
+} from "@/project-sidebar/folders/drag/dragData.js";
+import { useStableIds } from "@/project-sidebar/folders/drag/useStableIds.js";
+import { projectKey } from "@/project-sidebar/projectKey.js";
+import {
+  DRAG_PLACEHOLDER_OPACITY,
+  FOLDER_ARROW_CENTER,
   FolderHeader,
   FolderNameInput,
   NewFolderRow,
   folderIndent,
+  type FolderHeaderDrop,
+  type RenderFolderProject,
 } from "@/project-sidebar/folders/FolderRow.js";
 import {
   useFolderContext,
@@ -26,21 +38,74 @@ import {
 /** 单个目录节点：标题行（折叠、名称、计数、菜单）+ 展开后的子目录与项目。 */
 export function FolderNode({
   node,
+  parentId,
   renderProject,
-  onReorder,
 }: {
   node: ProjectFolderTreeNode;
-  renderProject(project: VirtualProject): ReactNode;
-  onReorder(section: VirtualProject[], active: string, over: string): void;
+  /** 投影里的父目录 id；顶层为 null。拖动目录时只有同级的目录标题才是落点。 */
+  parentId: string | null;
+  renderProject: RenderFolderProject;
 }) {
   const { intl } = useZCodeIntl();
   const msg = (id: string) => intl.formatMessage({ id: `project.${id}` });
   const confirm = useConfirmDialog();
   const menuDraft = useMenuClosedFolderDraft();
-  const { draftParentId, requestDraft, cancelDraft, submitDraft, setCollapsed, rename, remove } =
-    useFolderContext();
+  const {
+    hidden,
+    draftParentId,
+    requestDraft,
+    cancelDraft,
+    submitDraft,
+    setCollapsed,
+    rename,
+    remove,
+  } = useFolderContext();
   const [renaming, setRenaming] = useState(false);
   const folder = node.folder;
+  // 手机远控不提供拖拽；行内改名时暂停，避免选中文字的手势变成拖动。
+  const dragDisabled = hidden || renaming;
+  const headerRef = useRef<HTMLElement | null>(null);
+  const dragId = folderDragId(folder.id);
+  const dragData = useMemo<FolderDragData>(
+    () => ({ dragType: "folder", folderId: folder.id, parentId, header: headerRef }),
+    [folder.id, parentId],
+  );
+  const {
+    setNodeRef,
+    setActivatorNodeRef,
+    attributes,
+    listeners,
+    transform,
+    transition,
+    isDragging,
+    active,
+    activeIndex,
+    index,
+    isOver,
+  } = useSortable({ id: dragId, data: dragData, disabled: dragDisabled });
+  // 标题行同时是拖拽的激活点和碰撞判定用的矩形来源；排序节点仍是整个子树，让位才让得出子树的高度。
+  const setTitleRef = useCallback(
+    (element: HTMLElement | null) => {
+      headerRef.current = element;
+      setActivatorNodeRef(element);
+    },
+    [setActivatorNodeRef],
+  );
+  // 与子目录标题 useSortable 的 id 同源，理由同项目行。
+  const childIds = useStableIds(node.children.map((child) => folderDragId(child.folder.id)));
+  // 与项目行 useSortable 的 id 同源，否则排序上下文认不出这些行。
+  const projectKeys = useStableIds(node.projects.map(projectKey));
+  const draggingFolder = active !== null && isFolderDragData(active.data.current);
+  // 目录只在同级之间排序，次序比较与让位动画一致；项目落到标题上则表示「放进去」。
+  // 拖动刚开始时落点是自己，不算有效落点，不在自己身上画线。
+  const drop: FolderHeaderDrop | null =
+    !isOver || !active || isDragging || active.id === dragId
+      ? null
+      : draggingFolder
+        ? activeIndex > index
+          ? "before"
+          : "after"
+        : "into";
   const handleDelete = async () => {
     const ok = await confirm({
       title: msg("folder.deleteTitle"),
@@ -53,35 +118,55 @@ export function FolderNode({
     remove(folder.id);
   };
   return (
-    <div data-testid="project-folder-node" data-folder-id={folder.id}>
+    <div
+      ref={setNodeRef}
+      style={{
+        // 原因：高度不一致时 dnd-kit 会缩放活动项；只保留排序位移。
+        transform: transform
+          ? CSS.Transform.toString({ ...transform, scaleX: 1, scaleY: 1 })
+          : undefined,
+        transition,
+        position: "relative",
+        zIndex: isDragging ? 10 : undefined,
+        // 跟随指针的是浮层，被拖的目录在原位置只作占位。
+        opacity: isDragging ? DRAG_PLACEHOLDER_OPACITY : undefined,
+      }}
+      data-testid="project-folder-node"
+      data-folder-id={folder.id}
+    >
       <ContextMenu modal={false}>
         <ContextMenuTrigger asChild>
           <FolderHeader
+            ref={setTitleRef}
             level={node.depth}
             collapsed={folder.collapsed}
             count={node.projects.length}
             onToggle={() => setCollapsed(folder.id, !folder.collapsed)}
             testId="project-folder"
-          >
-            {renaming ? (
-              <FolderNameInput
-                initialValue={folder.name}
-                placeholder={msg("folder.namePlaceholder")}
-                onConfirm={(name) => {
-                  setRenaming(false);
-                  rename(folder.id, name);
-                }}
-                onCancel={() => setRenaming(false)}
-              />
-            ) : (
+            drag={dragDisabled ? null : { attributes, listeners }}
+            drop={drop}
+            name={
               <span
                 className="min-w-0 flex-1 truncate text-ui-base font-medium text-foreground"
                 data-testid="project-folder-name"
               >
                 {folder.name}
               </span>
-            )}
-          </FolderHeader>
+            }
+            editing={
+              renaming ? (
+                <FolderNameInput
+                  initialValue={folder.name}
+                  placeholder={msg("folder.namePlaceholder")}
+                  onConfirm={(name) => {
+                    setRenaming(false);
+                    rename(folder.id, name);
+                  }}
+                  onCancel={() => setRenaming(false)}
+                />
+              ) : undefined
+            }
+          />
         </ContextMenuTrigger>
         <ContextMenuContent
           className="max-w-(--radix-context-menu-content-available-width)"
@@ -127,7 +212,7 @@ export function FolderNode({
           <span
             aria-hidden="true"
             className="pointer-events-none absolute inset-y-0 w-px bg-border"
-            style={{ left: 26 + folderIndent(node.depth) }}
+            style={{ left: FOLDER_ARROW_CENTER + folderIndent(node.depth) }}
           />
           {draftParentId === folder.id ? (
             <NewFolderRow
@@ -137,22 +222,22 @@ export function FolderNode({
               onCancel={cancelDraft}
             />
           ) : null}
-          {node.children.map((child) => (
-            <FolderNode
-              key={child.folder.id}
-              node={child}
-              renderProject={renderProject}
-              onReorder={onReorder}
-            />
-          ))}
-          {/* 目录内项目沿用既有拖拽排序；排序分区是本目录的项目集合。 */}
+          <SortableContext items={childIds} strategy={verticalListSortingStrategy}>
+            {node.children.map((child) => (
+              <FolderNode
+                key={child.folder.id}
+                node={child}
+                parentId={folder.id}
+                renderProject={renderProject}
+              />
+            ))}
+          </SortableContext>
+          {/* 目录内项目沿用既有的排序与插入线；排序分区是本目录的项目集合。 */}
           {node.projects.length > 0 ? (
             <div style={{ paddingLeft: folderIndent(node.depth + 1) }}>
-              <SortableProjects
-                projects={node.projects}
-                renderProject={renderProject}
-                onReorder={(active, over) => onReorder(node.projects, active, over)}
-              />
+              <SortableContext items={projectKeys} strategy={withinContextStrategy}>
+                {node.projects.map((project) => renderProject(project, folder.id))}
+              </SortableContext>
             </div>
           ) : null}
         </div>

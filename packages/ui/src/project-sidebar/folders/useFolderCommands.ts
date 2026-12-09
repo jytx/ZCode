@@ -1,5 +1,9 @@
 import { useCallback, useMemo } from "react";
-import type { FolderPreferenceSlice, ProjectFolder } from "@/project-sidebar/folders/contract.js";
+import type {
+  FolderDropAnchor,
+  FolderPreferenceData,
+  FolderPreferenceSlice,
+} from "@/project-sidebar/folders/contract.js";
 import {
   assignProjectToFolder,
   collapsedFolderChain,
@@ -9,13 +13,7 @@ import {
   renameFolder,
   setFoldersCollapsed,
 } from "@/project-sidebar/folders/folders.js";
-
-/** 侧栏偏好里与目录有关的切片，与顺序、视图等字段存在同一个偏好对象里。 */
-export interface FolderPreferenceData {
-  folders: ProjectFolder[];
-  /** 项目键 → 目录 id；未出现即未归类。 */
-  assignments: Record<string, string>;
-}
+import { moveFolderOrder, placeProjectInFolder } from "@/project-sidebar/folders/drag/moves.js";
 
 /**
  * 目录命令：状态仍由侧栏偏好 owner 持有，这里只把变更交给它，不另存一份数据。
@@ -47,7 +45,10 @@ export function useFolderCommands(
   /** 删除目录：子目录提升为同级，目录内项目回到未归类。 */
   const remove = useCallback(
     (id: string): void => {
-      change((previous) => deleteFolder(previous.folders, previous.assignments, id));
+      change((previous) => ({
+        ...previous,
+        ...deleteFolder(previous.folders, previous.assignments, id),
+      }));
     },
     [change],
   );
@@ -82,6 +83,29 @@ export function useFolderCommands(
     },
     [change],
   );
+  // 拖拽移动项目：归属与全局顺序在同一次写回里一起改，不会出现「已换目录但位置还没到」的中间状态。
+  const move = useCallback(
+    (
+      projectKeyValue: string,
+      folderId: string | null,
+      members: readonly string[],
+      anchor: FolderDropAnchor | null,
+    ): void => {
+      change((previous) =>
+        placeProjectInFolder(previous, { projectKeyValue, folderId, members, anchor }),
+      );
+    },
+    [change],
+  );
+  const reorderFolders = useCallback(
+    (siblingIds: readonly string[], activeId: string, overId: string): void => {
+      change((previous) => ({
+        ...previous,
+        folders: moveFolderOrder(previous.folders, siblingIds, activeId, overId),
+      }));
+    },
+    [change],
+  );
   // 对外的切片把目录列表叫作 list：调用处读作 preferences.folders.list，比 folders.folders 清楚。
   return useMemo(
     () => ({
@@ -93,7 +117,20 @@ export function useFolderCommands(
       assign,
       setCollapsed,
       expandChain,
+      move,
+      reorderFolders,
     }),
-    [folders, assignments, create, rename, remove, assign, setCollapsed, expandChain],
+    [
+      folders,
+      assignments,
+      create,
+      rename,
+      remove,
+      assign,
+      setCollapsed,
+      expandChain,
+      move,
+      reorderFolders,
+    ],
   );
 }

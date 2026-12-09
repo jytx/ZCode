@@ -1,5 +1,14 @@
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
+import type { useSortable } from "@dnd-kit/sortable";
 import { ChevronRight, Folder } from "lucide-react";
+import type { VirtualProject } from "@/project-sidebar/contract.js";
 import { Input } from "@/components/ui/input.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { cn } from "@/components/lib/utils.js";
@@ -8,8 +17,16 @@ import { cn } from "@/components/lib/utils.js";
 const INDENT_STEP = 16;
 /** 视觉缩进上限：更深层级不再继续右移，避免窄侧栏被挤没。 */
 const MAX_INDENT_DEPTH = 3;
-/** 行首留白：让顶层目录的折叠箭头与项目行的图标落在同一列。 */
-const ROW_PADDING_LEFT = 10;
+/**
+ * 行首留白：让顶层目录的折叠箭头与项目行的图标落在同一列。
+ * 项目行的图标在 8px 行外边距 + 1px 按钮边框 + 10px 按钮内边距处，实测为 19px；
+ * 这里的箭头是 8 + 11 - 4（负外边距）+ 4（居中），同样是 19px。
+ */
+const ROW_PADDING_LEFT = 11;
+/** 折叠箭头的中心：行外边距 8px 加行首留白。层级参考线画在这条正下方。 */
+export const FOLDER_ARROW_CENTER = 8 + ROW_PADDING_LEFT;
+/** 目录树里拖动时原位置的透明度：跟随指针的是浮层，原元素只作占位。 */
+export const DRAG_PLACEHOLDER_OPACITY = 0.4;
 
 /**
  * 第 level 层的缩进像素。
@@ -98,10 +115,30 @@ export function NewFolderRow({
   );
 }
 
+type SortableHandle = ReturnType<typeof useSortable>;
+
+/**
+ * 在目录树里渲染一个项目行。
+ *
+ * folderScope 是它所在容器的标识（目录 id 或「未归类」）。项目行的排序提示据此区分
+ * 「同一目录内排序」与「从别的目录拖过来」，两者判断上沿、下沿的方式不同。
+ */
+export type RenderFolderProject = (project: VirtualProject, folderScope: string) => ReactNode;
+
+/** 接到标题行上的拖拽手柄：排序钩子给出的无障碍属性与指针、键盘监听。 */
+export interface FolderHeaderDrag {
+  attributes: SortableHandle["attributes"];
+  listeners: SortableHandle["listeners"];
+}
+
+/** 落点提示：排在目标的上沿或下沿，或者放进去。 */
+export type FolderHeaderDrop = "before" | "after" | "into";
+
 /**
  * 分组标题行：折叠箭头、名称、计数。
  *
- * 目录与「未归类」分组共用；名称位置由调用方给出，重命名时可以换成行内输入。
+ * 目录与「未归类」分组共用。结构与分组标题一致：整行同时是折叠按钮、拖拽手柄和
+ * 右键菜单触发器——点击整行折叠，按住拖动排序，右键打开菜单。
  * 目录行会被 ContextMenuTrigger 直接套用，其余属性必须落到 DOM 上，否则右键菜单不会触发。
  */
 export function FolderHeader({
@@ -110,9 +147,12 @@ export function FolderHeader({
   count,
   onToggle,
   testId,
+  name,
+  editing,
+  drag,
+  drop = null,
   className,
   style,
-  children,
   ...rest
 }: {
   level: number;
@@ -122,43 +162,88 @@ export function FolderHeader({
   onToggle(): void;
   /** testid 前缀：行用 `${testId}-row`，箭头用 `${testId}-toggle`。 */
   testId: string;
-  children: ReactNode;
+  /** 名称；行内编辑时换成 editing。 */
+  name: ReactNode;
+  /** 行内编辑态：渲染输入框，此时这一行不再是可以折叠、可以拖动的按钮。 */
+  editing?: ReactNode;
+  /** 拖拽手柄；不提供时这一行不可拖动。 */
+  drag?: FolderHeaderDrag | null;
+  /** 落点提示。 */
+  drop?: FolderHeaderDrop | null;
 } & ComponentProps<"div">) {
   const { intl } = useZCodeIntl();
+  const line = drop === "before" || drop === "after" ? drop : null;
+  const toggleOnKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    // 空格在有拖拽手柄时留给键盘排序拾起，折叠只用回车。
+    if (event.key !== "Enter" && !(event.key === " " && !drag)) return;
+    event.preventDefault();
+    onToggle();
+  };
   return (
     <div
       {...rest}
+      {...(drag?.attributes ?? {})}
+      {...(drag?.listeners ?? {})}
+      // 拖拽激活时 dnd-kit 会标 aria-disabled：那只表示「此刻不能再拖」，不代表这一行不能折叠，
+      // 也不能让行内的改名输入框继承禁用语义。
+      aria-disabled={undefined}
+      role={editing ? undefined : "button"}
+      tabIndex={editing ? undefined : 0}
+      aria-label={intl.formatMessage({
+        id: collapsed ? "project.folder.expand" : "project.folder.collapse",
+      })}
+      aria-expanded={!collapsed}
+      data-testid={`${testId}-row`}
+      data-drop-position={line ?? undefined}
+      data-drop-into={drop === "into" ? "true" : undefined}
       className={cn(
-        "mx-2 flex h-8 min-w-0 items-center gap-1 rounded-lg pr-1 hover:bg-surface-hover",
+        "relative mx-2 flex h-8 min-w-0 items-center gap-1 rounded-lg pr-1 hover:bg-surface-hover",
+        drag && "touch-none",
+        drop === "into" && "bg-accent",
         className,
       )}
       style={{ ...style, paddingLeft: ROW_PADDING_LEFT + folderIndent(level) }}
-      data-testid={`${testId}-row`}
+      onClick={editing ? undefined : onToggle}
+      onKeyDown={
+        editing
+          ? undefined
+          : (event) => {
+              drag?.listeners?.onKeyDown?.(event);
+              toggleOnKeyDown(event);
+            }
+      }
     >
-      {/* 原生按钮而不是 ghost Button：后者带 aria-expanded 时会常驻高亮底色，那是给打开中的菜单触发器用的。
-          负外边距抵消行首留白，箭头仍落在行首图标的列上，同时保留更大的点击区域。 */}
-      <button
-        type="button"
-        aria-label={intl.formatMessage({
-          id: collapsed ? "project.folder.expand" : "project.folder.collapse",
-        })}
-        aria-expanded={!collapsed}
+      {/* 负外边距抵消行首留白，箭头仍落在行首图标的列上。 */}
+      <span
+        aria-hidden="true"
         data-testid={`${testId}-toggle`}
-        onClick={onToggle}
-        className="-ml-1 flex size-6 shrink-0 items-center justify-center rounded-md text-foreground-subtle outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
+        className="-ml-1 flex size-6 shrink-0 items-center justify-center rounded-md text-foreground-subtle"
       >
         <ChevronRight
           className={cn("size-4 transition-transform", !collapsed && "rotate-90")}
           aria-hidden="true"
         />
-      </button>
-      {children}
+      </span>
+      {editing ?? name}
       <span
         className="shrink-0 text-ui-sm text-foreground-subtlest"
         data-testid={`${testId}-count`}
       >
         {count}
       </span>
+      {/* 落点提示沿用项目排序的蓝色插入线；不占布局，也不拦截指针。 */}
+      {line ? (
+        <span
+          aria-hidden="true"
+          data-testid={`${testId}-drop-line`}
+          className={cn(
+            "pointer-events-none absolute inset-x-0 z-20 h-0.5 bg-icon-blue",
+            line === "before" ? "top-0 -translate-y-1/2" : "bottom-0 translate-y-1/2",
+          )}
+        >
+          <span className="absolute -left-1 top-1/2 size-2 -translate-y-1/2 rounded-full border-2 border-icon-blue bg-sidebar" />
+        </span>
+      ) : null}
     </div>
   );
 }

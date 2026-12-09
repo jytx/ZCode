@@ -10,10 +10,8 @@ import { readWorkspaceExpansionState } from "@/lib/workspaceExpansionPreference.
 
 import { reconcileProjectOrder, moveProjectOrder } from "@/project-sidebar/projectOrder.js";
 import { readAssignments, readFolders } from "@/project-sidebar/folders/folders.js";
-import {
-  useFolderCommands,
-  type FolderPreferenceData,
-} from "@/project-sidebar/folders/useFolderCommands.js";
+import type { FolderPreferenceData } from "@/project-sidebar/folders/contract.js";
+import { useFolderCommands } from "@/project-sidebar/folders/useFolderCommands.js";
 
 import { readProjectSidebarView } from "@/project-sidebar/view-preference.js";
 
