@@ -2,7 +2,8 @@
 <!-- 辅助对话历史视图：列出已保存的辅助对话，点击后直接在右侧打开原生辅助对话标签页。
      运行在宿主沙箱（CSP default-src none）：样式与脚本全部内联，禁止外部资源；沙箱只服务这一个 HTML 文件。
      宿主桥 window.zcode：视图模型只走资源 ui://<pluginId>/state（订阅后被通知刷新），动作只走工具；
-     Markdown 解析在扩展进程做完（见 extension/markdown.mjs），页面只把片段映射成 DOM 节点。 -->
+     相对时间与文案由扩展进程算好；行内 Markdown 的解析与渲染都在页面里完成
+     （window.__md 来自 extension/markdown.mjs），页面只拿到原文、不依赖扩展进程的版本。 -->
 <html lang="zh-CN" data-theme="light">
   <head>
     <meta charset="utf-8" />

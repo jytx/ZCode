@@ -4,10 +4,10 @@
 // 断言用 vitest：仓库的工程门禁（scripts/engineering-test-files.json）跑的就是它，
 // 与 subtask-panel、task-board 等插件保持同一套写法。
 import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { activate } from "../extension/index.mjs";
+import { createMockContext, readViewModelAfterOpen } from "./extension-fake-host.mjs";
 import {
   buildSideChatViewModel,
   extractWorkspaceLabel,
@@ -16,104 +16,24 @@ import {
 
 const PLUGIN_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
-function createMockContext(overrides = {}) {
-  const envListeners = new Set();
-  const workbenchListeners = new Set();
-  /** @type {Map<string, any>} */
-  const registeredViews = new Map();
-  const calls = {
-    listSelectionSideChats: [],
-    openSession: [],
-    openSelectionSideChat: [],
-    grantRequests: 0,
-  };
-  let visibleSessions = overrides.visibleSessions ?? [
-    {
-      sessionId: "parent_1",
-      workspace: { workspacePath: "/work/demo" },
-      isDraft: false,
-      focused: true,
-    },
-  ];
-
-  const ctx = {
-    extension: { id: "side-chat-history", dataPath: "/tmp/side-chat-history" },
-    env: {
-      async get() {
-        return { locale: overrides.locale ?? "zh-CN" };
-      },
-      onDidChange(listener) {
-        envListeners.add(listener);
-        return { dispose: () => envListeners.delete(listener) };
-      },
-    },
-    workbench: {
-      async visibleSessions() {
-        return visibleSessions;
-      },
-      onDidChange(listener) {
-        workbenchListeners.add(listener);
-        return { dispose: () => workbenchListeners.delete(listener) };
-      },
-      async openSelectionSideChat(input) {
-        calls.openSelectionSideChat.push(input);
-        if (overrides.onOpenSelectionSideChat) {
-          return overrides.onOpenSelectionSideChat(input);
-        }
-      },
-    },
-    sessions: {
-      async listSelectionSideChats(input) {
-        calls.listSelectionSideChats.push(input);
-        if (overrides.onListSelectionSideChats) {
-          return overrides.onListSelectionSideChats(input);
-        }
-        return { items: overrides.items ?? [] };
-      },
-      async openSession(input) {
-        calls.openSession.push(input);
-        if (overrides.onOpenSession) {
-          return overrides.onOpenSession(input);
-        }
-        return { status: "opened" };
-      },
-    },
-    grants: {
-      async request() {
-        calls.grantRequests += 1;
-        return { granted: ["sessions.write"] };
-      },
-    },
-    views: {
-      register(viewId, definition) {
-        registeredViews.set(viewId, definition);
-        return { dispose: () => registeredViews.delete(viewId) };
-      },
-    },
-  };
-
-  return {
-    ctx,
-    calls,
-    registeredViews,
-    emitWorkbench(nextSessions) {
-      visibleSessions = nextSessions;
-      for (const listener of workbenchListeners) {
-        listener({ sessions: nextSessions });
-      }
-    },
-  };
-}
-
 describe("side-chat-history 插件清单与视图模型", () => {
   it("plugin.json 声明 ^1.5.0、sessions.write 以及双入口插槽", async () => {
-    const raw = await readFile(join(PLUGIN_ROOT, ".zcode-plugin", "plugin.json"), "utf8");
-    const manifest = JSON.parse(raw);
-    expect(manifest.name).toBe("side-chat-history");
+    const manifest = JSON.parse(
+      await readFile(join(PLUGIN_ROOT, ".zcode-plugin", "plugin.json"), "utf8"),
+    );
     expect(manifest.extension.engines.zcode).toBe("^1.5.0");
     expect(manifest.extension.grants).toEqual(["sessions.write"]);
     expect(manifest.slots["nav.primary"][0].target.view).toBe("side-chat-history");
     expect(manifest.slots["sidePane.launcher"][0].target.view).toBe("side-chat-history");
+  });
+
+  it("清单与 package.json 的版本号一致", async () => {
+    // 安装路径带版本号：版本一变，扩展声明才变，扩展进程才会重新加载代码。
+    const manifest = JSON.parse(
+      await readFile(join(PLUGIN_ROOT, ".zcode-plugin", "plugin.json"), "utf8"),
+    );
+    const pkg = JSON.parse(await readFile(join(PLUGIN_ROOT, "package.json"), "utf8"));
+    expect(pkg.version).toBe(manifest.version);
   });
 
   it("viewModel 正确统计当前对话与全部对话数量，并回退空问题占位文案", () => {
@@ -177,28 +97,17 @@ describe("side-chat-history 扩展交互与重开编排", () => {
         },
       ],
     });
-    await activate(ctx);
+    await readViewModelAfterOpen({ ctx, registeredViews }, () => {});
     const viewDef = registeredViews.get("side-chat-history");
-    expect(viewDef).toBeTruthy();
 
-    const notified = [];
-    viewDef.onDidOpen({
-      id: "inst_1",
-      notify: (uri) => notified.push(uri),
-      onDidClose: () => ({ dispose() {} }),
-    });
-    await new Promise((resolve) => setTimeout(resolve, 10));
-
-    expect(calls.listSelectionSideChats.length).toBe(1);
-    expect(calls.listSelectionSideChats[0]).toEqual({ includeEmpty: false, limit: 200 });
-    expect(notified[0]).toBe("ui://side-chat-history/state");
+    expect(calls.listSelectionSideChats).toEqual([{ includeEmpty: false, limit: 200 }]);
 
     const openResult = await viewDef.tools.openSideChat.run({
       parentSessionId: "parent_1",
       childSessionId: "child_1",
     });
     expect(openResult).toEqual({ ok: true });
-    expect(calls.openSession.length).toBe(0);
+    expect(calls.openSession).toEqual([]);
     expect(calls.openSelectionSideChat).toEqual([
       { parentSessionId: "parent_1", childSessionId: "child_1" },
     ]);
@@ -215,7 +124,7 @@ describe("side-chat-history 扩展交互与重开编排", () => {
         order.push(`side:${input.parentSessionId}:${input.childSessionId}`);
       },
     });
-    await activate(ctx);
+    await readViewModelAfterOpen({ ctx, registeredViews }, () => {});
     const viewDef = registeredViews.get("side-chat-history");
 
     const openResult = await viewDef.tools.openSideChat.run({
@@ -239,40 +148,26 @@ describe("side-chat-history 扩展交互与重开编排", () => {
         return { items: [] };
       },
     });
-    await activate(ctx);
-    const viewDef = registeredViews.get("side-chat-history");
-    viewDef.onDidOpen({
-      id: "inst_2",
-      notify: () => {},
-      onDidClose: () => ({ dispose() {} }),
-    });
-    await new Promise((resolve) => setTimeout(resolve, 10));
-
-    const stateBefore = JSON.parse(viewDef.resources["ui://side-chat-history/state"].read());
+    const stateBefore = await readViewModelAfterOpen({ ctx, registeredViews }, () => {});
     expect(stateBefore.phase).toBe("error");
     expect(stateBefore.errorCode).toBe("not-granted");
 
     granted = true;
-    const grantResult = await viewDef.tools.requestGrant.run({});
+    const grantResult = await registeredViews.get("side-chat-history").tools.requestGrant.run({});
     expect(grantResult.ok).toBe(true);
     expect(calls.grantRequests).toBe(1);
 
-    const stateAfter = JSON.parse(viewDef.resources["ui://side-chat-history/state"].read());
+    const stateAfter = JSON.parse(
+      registeredViews.get("side-chat-history").resources["ui://side-chat-history/state"].read(),
+    );
     expect(stateAfter.phase).toBe("ready");
     expect(stateAfter.errorCode).toBe(null);
   });
 
   it("主会话切换时自动重新拉取并通知打开中的视图", async () => {
-    const { ctx, calls, registeredViews, emitWorkbench } = createMockContext();
-    await activate(ctx);
-    const viewDef = registeredViews.get("side-chat-history");
+    const { ctx, calls, registeredViews, emitWorkbench } = createMockContext({});
     const notified = [];
-    viewDef.onDidOpen({
-      id: "inst_3",
-      notify: (uri) => notified.push(uri),
-      onDidClose: () => ({ dispose() {} }),
-    });
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await readViewModelAfterOpen({ ctx, registeredViews }, (uri) => notified.push(uri));
     const countBefore = calls.listSelectionSideChats.length;
 
     emitWorkbench([

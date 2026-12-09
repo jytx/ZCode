@@ -1,6 +1,6 @@
 {
   "name": "side-chat-history",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "辅助对话历史：列出已保存的辅助对话，点击直接在右侧以原生对话框重新打开并继续聊天。",
   "extension": {
     "engines": {

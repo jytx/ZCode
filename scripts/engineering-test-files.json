@@ -182,6 +182,7 @@
   "packages/zcode-server-cli/test/verifyRemoteSshTarget.test.ts",
   "plugins/subtask-panel/test/extension.test.ts",
   "plugins/subtask-panel/test/subagents.test.ts",
+  "plugins/side-chat-history/test/contract.test.mjs",
   "plugins/side-chat-history/test/extension.test.mjs",
   "plugins/side-chat-history/test/markdown.test.mjs",
   "plugins/side-chat-history/test/page.test.mjs",

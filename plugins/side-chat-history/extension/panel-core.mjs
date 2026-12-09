@@ -1,18 +1,22 @@
 // 辅助对话历史面板页面的「核心」部分：状态、纯函数与宿主桥。
 //
-// 构建时（scripts/build-panel.mjs）与 panel-view.mjs 一起按顺序内联进 ui/index.html。
+// 构建时（scripts/build-panel.mjs）与 markdown.mjs、panel-view.mjs 一起按顺序内联进 ui/index.html。
 // 与 view 分成两个文件是为了各自不超过 300 行：core 管状态与对外调用，view 管 DOM 渲染与事件分发；
 // 两块通过 window.__rt 交接，view 用 setRender 注册渲染函数，core 的操作完成后借此重绘。
 //
-// 约定：这里不写业务逻辑——筛选、Markdown 解析、相对时间与文案都由扩展进程算好
-// （见 extension/viewModel.mjs 与 extension/markdown.mjs），页面只做 DOM 渲染与事件分发。
+// 约定：相对时间与文案由扩展进程算好（见 extension/viewModel.mjs），这里不重复实现。
+// 行内 Markdown 的解析则放在页面里（window.__md，来自 extension/markdown.mjs）：页面每次打开视图
+// 都从磁盘重读，而扩展进程的代码只在进程重启时更新；渲染若依赖扩展进程新产出的字段，页面更新后、
+// 扩展进程重启前这段时间就会缺数据。所以视图模型只传原文，页面自己解析。
 "use strict";
 (() => {
   // ---------------------------------------------------------------- 类型
-  /** @typedef {{kind: string, text: string}} InlineSegment */
-  /** @typedef {{childSessionId: string, parentSessionId: string, parentTitle: string, workspaceLabel: string, title: string, titleSegments: InlineSegment[], preview: string, previewSegments: InlineSegment[], visibleMessageCount: number, timeText: string, updatedAt: number, isCurrentParent: boolean}} Item */
+  /** @typedef {{childSessionId: string, parentSessionId: string, parentTitle: string, workspaceLabel: string, title: string, preview: string, visibleMessageCount: number, timeText: string, updatedAt: number, isCurrentParent: boolean}} Item */
   /** @typedef {{strings: Record<string, string>, locale: string, focusedSessionId: string | null, includeEmpty: boolean, phase: string, errorCode: string | null, items: Item[], counts: {total: number, current: number}}} ViewModel */
   /** @typedef {{text: string, grant: boolean}} Notice */
+
+  /** 行内 Markdown 解析器：构建时先于本脚本内联，挂在 window.__md 上。 */
+  const md = window.__md;
 
   // ---------------------------------------------------------------- 状态（唯一来源；渲染只读它）
   const state = {
@@ -116,20 +120,22 @@
     if (!keyword) return scoped;
     return scoped.filter(
       (item) =>
-        plainTextOf(item.titleSegments).toLowerCase().includes(keyword) ||
-        plainTextOf(item.previewSegments).toLowerCase().includes(keyword) ||
+        plainText(item.title).toLowerCase().includes(keyword) ||
+        plainText(item.preview ?? "")
+          .toLowerCase()
+          .includes(keyword) ||
         item.parentTitle.toLowerCase().includes(keyword) ||
         item.workspaceLabel.toLowerCase().includes(keyword),
     );
   }
 
   /**
-   * 片段还原成纯文本。
-   * @param {readonly InlineSegment[]} segments
+   * 把一段行内 Markdown 还原成纯文本（去掉标记符，保留可见文字）。
+   * @param {string} markdown
    * @returns {string}
    */
-  function plainTextOf(segments) {
-    return segments.map((segment) => segment.text).join("");
+  function plainText(markdown) {
+    return md.segmentsToPlainText(md.parseInlineMarkdown(markdown));
   }
 
   // ---------------------------------------------------------------- 宿主桥
@@ -265,7 +271,6 @@
     state,
     t,
     filterItems,
-    plainTextOf,
     boot,
     call,
     reload,

@@ -54,11 +54,13 @@ check_line_count() {
   echo "--- 语法检查"
   for file in "$PLUGIN_ROOT"/extension/*.mjs "$PLUGIN_ROOT"/scripts/*.mjs; do node --check "$file"; done
   echo "--- 类型检查（checkJs + strict）"
+  # markdown.mjs 不被扩展入口引用（它被内联进页面），要单独列进来才会被检查。
   node "$TSC" --noEmit --allowJs --checkJs --strict \
     --target es2022 --module nodenext --moduleResolution nodenext --skipLibCheck --types node \
-    "$PLUGIN_ROOT/extension/index.mjs"
-  echo "--- 单元测试与页面冒烟（工程门禁）"
+    "$PLUGIN_ROOT/extension/index.mjs" "$PLUGIN_ROOT/extension/markdown.mjs"
+  echo "--- 单元测试、页面冒烟与扩展→页面契约（工程门禁；页面用例跑的是上一步的构建产物）"
   pnpm test:engineering \
+    plugins/side-chat-history/test/contract.test.mjs \
     plugins/side-chat-history/test/extension.test.mjs \
     plugins/side-chat-history/test/markdown.test.mjs \
     plugins/side-chat-history/test/page.test.mjs

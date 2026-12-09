@@ -1,12 +1,13 @@
 // 辅助对话历史面板页面的「视图」部分：DOM 渲染与事件分发。
 //
-// 构建时（scripts/build-panel.mjs）紧随 panel-core.mjs 内联进 ui/index.html。
+// 构建时（scripts/build-panel.mjs）排在 markdown.mjs 与 panel-core.mjs 之后内联进 ui/index.html。
 // core 暴露状态、纯函数与宿主桥（window.__rt），这里负责把它们画出来，并把交互转回 core。
 //
-// 分成两个文件是为了各自不超过 300 行；core 不 import 这里，靠 setRender 交接渲染函数。
+// 分成多个文件是为了各自不超过 300 行；core 不依赖 view，靠 setRender 交接渲染函数。
 "use strict";
 (() => {
   const rt = window.__rt;
+  const md = window.__md;
   const { state, t, filterItems } = rt;
 
   /** 取页面元素。 @param {string} id @returns {HTMLElement} */
@@ -29,17 +30,17 @@
   }
 
   /**
-   * 把 Markdown 片段渲染成 DOM 节点并挂到容器里。
+   * 把一段行内 Markdown 渲染成 DOM 节点并挂到容器里。
    *
-   * 片段是扩展进程解析好的结构（见 extension/markdown.mjs），这里只做「种类 → 标签」映射。
+   * 先由页面自己的解析器拆成片段（window.__md），再做「种类 → 标签」映射。
    * 全程用 createElement + textContent，不用 innerHTML：正文来自模型输出，
-   * 即便扩展进程做了转义，页面也不该有把任意字符串当 HTML 解析的路径。
+   * 页面不该有把任意字符串当 HTML 解析的路径。
    *
    * @param {HTMLElement} container
-   * @param {readonly import("./panel-core.mjs").InlineSegment[]} segments
+   * @param {string} markdown 视图模型里的原文（title / preview）
    */
-  function renderSegments(container, segments) {
-    for (const segment of segments) {
+  function renderMarkdown(container, markdown) {
+    for (const segment of md.parseInlineMarkdown(markdown)) {
       switch (segment.kind) {
         case "strong":
           container.appendChild(el("strong", "", segment.text));
@@ -164,7 +165,7 @@
   }
 
   /**
-   * 渲染一行：标题与预览按 Markdown 片段渲染，元信息与操作按钮在下面。
+   * 渲染一行：标题与预览按行内 Markdown 渲染，元信息与操作按钮在下面。
    * @param {import("./panel-core.mjs").Item} item
    * @returns {HTMLElement}
    */
@@ -175,12 +176,12 @@
 
     const body = el("div", "row-body");
     const title = el("div", "row-title md");
-    renderSegments(title, item.titleSegments ?? []);
+    renderMarkdown(title, item.title);
     body.appendChild(title);
 
-    if (item.previewSegments && item.previewSegments.length > 0) {
+    if (item.preview) {
       const preview = el("div", "row-preview md");
-      renderSegments(preview, item.previewSegments);
+      renderMarkdown(preview, item.preview);
       body.appendChild(preview);
     }
 

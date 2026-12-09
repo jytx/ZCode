@@ -24,36 +24,54 @@
 ## 目录结构
 
 ```text
-extension/index.mjs        扩展入口：订阅会话列表、注册视图与工具
-extension/markdown.mjs     行内 Markdown 解析：输出结构化片段，不产出 HTML 字符串
-extension/viewModel.mjs    视图模型：条目、片段、文案与相对时间
-extension/tools.mjs        视图工具：刷新、重开辅助对话、请求授权
-extension/panel-core.mjs   面板页面的核心：状态、宿主桥、纯函数（页面源文件）
-extension/panel-view.mjs   面板页面的视图：DOM 渲染与事件分发（页面源文件）
-ui/panel.template.html     面板页面模板（页面源文件）
+extension/index.mjs        扩展入口（扩展进程代码）：订阅会话列表、注册视图与工具
+extension/viewModel.mjs    视图模型（扩展进程代码）：条目原文、文案与相对时间
+extension/tools.mjs        视图工具（扩展进程代码）：刷新、重开辅助对话、请求授权
+extension/markdown.mjs     行内 Markdown 解析器（页面代码）：输出结构化片段，不产出 HTML 字符串
+extension/panel-core.mjs   页面核心（页面代码）：状态、宿主桥、筛选
+extension/panel-view.mjs   页面视图（页面代码）：DOM 渲染与事件分发
+ui/panel.template.html     页面模板
 ui/index.html              构建产物：模板 + 内联脚本，清单里的视图入口指向它
-scripts/build-panel.mjs    构建脚本：内联两个页面脚本
+scripts/build-panel.mjs    构建脚本：把 markdown、core、view 三个脚本按顺序内联进模板
 scripts/smoke-test.sh      测试入口：构建 → 行数门禁 → 语法检查 → 类型检查 → 测试
+test/                      单元测试、页面冒烟与「扩展 → 页面」契约测试
 ```
+
+## 更新与重新加载
+
+插件的两部分代码更新时机不同，改插件前先分清改的是哪一部分：
+
+| 部分                                                    | 什么时候生效                                                                                        |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| 页面（`ui/index.html`）                                 | 宿主每次打开视图都从磁盘重读。更新插件后重新打开视图即可。                                          |
+| 扩展进程代码（`extension/` 下的入口及它 import 的模块） | 入口按文件 URL `import()`，同一个扩展进程里只加载一次。只有扩展声明变了或扩展进程重启才加载新代码。 |
+
+所以：
+
+- **只改页面**：`node plugins/side-chat-history/scripts/build-panel.mjs`，更新插件，重新打开视图。
+- **改了扩展进程代码**：除了构建，还要**递增 `plugin.json` 与 `package.json` 的版本号**。安装路径带版本号，
+  版本一变扩展声明才变，宿主会重启扩展进程并加载新代码。不递增版本号的话，重装写回同一路径，
+  扩展进程拿到的仍是内存里的旧模块——即使卸载重装也一样。临时代替办法是命令面板的「重新加载扩展」或重启应用。
+
+**视图模型只传原文**（`title` / `preview` 是宿主给出的 Markdown 原文），解析与渲染全部放在页面里。
+这样页面更新后立即生效，不依赖扩展进程是否已经重启。曾经把解析放在扩展进程、页面只渲染片段：
+页面更新后扩展进程还在跑旧代码，视图模型里没有片段字段，标题和预览整行消失（2026-12-09）。
+新增视图模型字段前先读 `extension/viewModel.mjs` 顶部说明。
 
 ## 开发
 
-改完页面源文件要重新构建再安装（沙箱只服务一个 HTML 文件）：
-
-```bash
-node plugins/side-chat-history/scripts/build-panel.mjs
-```
-
-跑完整检查：
+跑完整检查（构建 → 行数门禁 → 语法检查 → 类型检查 → 全部测试）：
 
 ```bash
 bash plugins/side-chat-history/scripts/smoke-test.sh
 ```
 
-单元测试与页面冒烟也挂在仓库的工程门禁里：
+测试也挂在仓库的工程门禁里：
 
 ```bash
-pnpm test:engineering plugins/side-chat-history/test/extension.test.mjs \
-  plugins/side-chat-history/test/markdown.test.mjs \
-  plugins/side-chat-history/test/page.test.mjs
+pnpm test:engineering plugins/side-chat-history/test/
 ```
+
+- `contract.test.mjs`：真实扩展产出的视图模型直接喂给真实页面产物，并钉住视图模型的字段形状。
+- `page.test.mjs`：跑的是**构建产物** `ui/index.html` 里的脚本，改了页面源文件要先重新构建。
+- `extension.test.mjs`、`markdown.test.mjs`：扩展入口与解析器的单元测试。
