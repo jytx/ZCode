@@ -127,7 +127,7 @@ export function FolderNode({
             dropId={dragId}
             level={node.depth}
             collapsed={folder.collapsed}
-            count={node.projects.length}
+            count={node.projectCount}
             onToggle={() => setCollapsed(folder.id, !folder.collapsed)}
             testId="project-folder"
             drag={dragDisabled ? null : { attributes, listeners }}

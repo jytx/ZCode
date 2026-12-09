@@ -29,7 +29,13 @@ export interface ProjectFolderTreeNode {
   /** 深度从 0 起；用于缩进，视觉缩进上限由 UI 决定。 */
   depth: number;
   children: ProjectFolderTreeNode[];
+  /** 直接归属这个目录的项目。 */
   projects: VirtualProject[];
+  /**
+   * 这个目录下的项目总数：自身直接归属的，加上所有子孙目录里的。
+   * 父目录要显示「里面一共有多少项目」，不能只算自己这一层。
+   */
+  projectCount: number;
 }
 
 /** 未归类分组：没有归属的项目固定落在这里。 */

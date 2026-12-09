@@ -133,14 +133,22 @@ export function buildFolderTree(
       ungrouped.push(project);
     }
   }
+  // 自底向上构建：先拿到子目录的计数，再算自己这一层的总数。
   const buildLevel = (parentId: string | null, depth: number): ProjectFolderTreeNode[] =>
-    (index.childrenOf.get(parentId) ?? []).map((folder) => ({
-      type: "folder",
-      folder,
-      depth,
-      children: buildLevel(folder.id, depth + 1),
-      projects: projectsOf.get(folder.id) ?? [],
-    }));
+    (index.childrenOf.get(parentId) ?? []).map((folder) => {
+      const children = buildLevel(folder.id, depth + 1);
+      const projects = projectsOf.get(folder.id) ?? [];
+      const descendants = children.reduce((sum, child) => sum + child.projectCount, 0);
+      return {
+        type: "folder",
+        folder,
+        depth,
+        children,
+        projects,
+        // 父目录显示的是「这一支里一共有多少项目」，包含子目录里的。
+        projectCount: projects.length + descendants,
+      };
+    });
   const nodes = buildLevel(null, 0);
   if (ungrouped.length === 0) return nodes;
   return [...nodes, { type: "ungrouped", depth: 0, projects: ungrouped }];

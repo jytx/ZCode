@@ -142,6 +142,23 @@ test("FOLDER: 「新建目录并移入」建成即归类，取消后不残留待
   }
 });
 
+test("FOLDER: 目录计数含子目录里的项目，父目录显示这一支的总数", async () => {
+  // A / B / C 三层，C 下两个项目：A 与 B 都应显示 2，C 显示 2。
+  const page = await fx.open({
+    view: "projects",
+    order: [],
+    folders: [folder("a", "A"), folder("b", "B", "a"), folder("c", "C", "b")],
+    assignments: { [projectKey("crm-a")]: "c", [projectKey("crm-b")]: "c" },
+  });
+  try {
+    assert.equal(await folderRow(page, "A").getByTestId("project-folder-count").textContent(), "2");
+    assert.equal(await folderRow(page, "B").getByTestId("project-folder-count").textContent(), "2");
+    assert.equal(await folderRow(page, "C").getByTestId("project-folder-count").textContent(), "2");
+  } finally {
+    await page.context().close();
+  }
+});
+
 test("FOLDER: 嵌套超过三级后缩进封顶，目录行与项目行都不再右移", async () => {
   const levels = ["一", "二", "三", "四", "五"];
   const page = await fx.open({
