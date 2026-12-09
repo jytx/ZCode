@@ -52,6 +52,8 @@ import { ProjectCreation } from "@/project-sidebar/ProjectCreation.js";
 import { ProjectEditor } from "@/project-sidebar/ProjectEditor.js";
 import { RemoteProjectPicker } from "@/project-sidebar/RemoteProjectPicker.js";
 import { ProjectSections } from "@/project-sidebar/ProjectSections.js";
+import { FolderProvider } from "@/project-sidebar/folders/FolderProvider.js";
+import { buildFolderTree } from "@/project-sidebar/folders/folders.js";
 import { ProjectSidebarListHeader } from "@/project-sidebar/ProjectSidebarListHeader.js";
 import { ProjectSidebarNavigation } from "@/project-sidebar/ProjectSidebarNavigation.js";
 import { HomeOnlyWorkspaceRows } from "@/project-sidebar/HomeOnlyWorkspaceRows.js";
@@ -106,6 +108,7 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
   const setTheme = useZCodeStore((state) => state.setTheme);
   const { openCodingPlanUpgrade } = useCodingPlanUpgradeDialog();
   const { view, setView } = preferences;
+  const { assignments: folderAssignments, expandChain: expandFolderChain } = preferences.folders;
   const sidebarRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const activeTask = useZCodeSessionStore((state) =>
@@ -171,7 +174,20 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
     }
     if (revealProject && !preferences.isExpanded(revealProject))
       preferences.setExpanded(revealProject, true);
-  }, [revealRequest, revealTarget, revealProject, availability, preferences, view, completeReveal]);
+    // 折叠目录下的项目行不渲染，定位会一直等不到目标行；先展开项目所在的整条目录链。
+    const revealFolderId = revealProject ? folderAssignments[projectKey(revealProject)] : undefined;
+    if (revealFolderId) expandFolderChain(revealFolderId);
+  }, [
+    revealRequest,
+    revealTarget,
+    revealProject,
+    availability,
+    preferences,
+    view,
+    completeReveal,
+    folderAssignments,
+    expandFolderChain,
+  ]);
   // 分组接纳独立于首发屏障；等真实分组投影出现，不先滚到临时顶层行。
   const groupReady =
     view !== "grouped" ||
@@ -250,6 +266,13 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
     });
   };
   const projects = preferences.sort(selectSortedProjects(tree));
+  // 目录只做分组视图：目录内与未归类项目沿用全局顺序，目录之间按目录自身顺序。
+  // 与 projects 同样每次渲染重算：两者都由任务活动驱动，缓存不会命中。
+  const folderTreeNodes = buildFolderTree(
+    projects.filter((project) => !project.pinned),
+    preferences.folders.list,
+    preferences.folders.assignments,
+  );
   const expandableProjects = projects.filter(
     (project) => availability.get(projectKey(project))?.online !== false,
   );
@@ -360,23 +383,31 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
                             renderProject={renderProject}
                             onReorder={reorder}
                           />
-                          <ProjectSections
-                            tree={tree}
-                            projects={projects}
-                            directory={directory}
-                            renderProject={renderProject}
-                            onReorder={reorder}
-                            loading={loading}
-                            onSelect={onSelectTask}
-                            refresh={refresh}
-                            onCreate={() => action(() => start())}
-                            onAddProject={() => setCreating(true)}
-                            hasExpandedProjects={hasExpandedProjects}
-                            canToggleProjects={expandableProjects.length > 0}
-                            onToggleProjects={() =>
-                              preferences.setAllExpanded(expandableProjects, !hasExpandedProjects)
-                            }
-                          />
+                          {/* 目录能力只作用于项目视图的非置顶列表：置顶项目不进目录树，其余视图是任务维度。 */}
+                          <FolderProvider
+                            folders={preferences.folders.list}
+                            assignments={preferences.folders.assignments}
+                            commands={preferences.folders}
+                          >
+                            <ProjectSections
+                              tree={tree}
+                              projects={projects}
+                              directory={directory}
+                              folderTreeNodes={folderTreeNodes}
+                              renderProject={renderProject}
+                              onReorder={preferences.reorder}
+                              loading={loading}
+                              onSelect={onSelectTask}
+                              refresh={refresh}
+                              onCreate={() => action(() => start())}
+                              onAddProject={() => setCreating(true)}
+                              hasExpandedProjects={hasExpandedProjects}
+                              canToggleProjects={expandableProjects.length > 0}
+                              onToggleProjects={() =>
+                                preferences.setAllExpanded(expandableProjects, !hasExpandedProjects)
+                              }
+                            />
+                          </FolderProvider>
                         </>
                       ) : view === "grouped" ? (
                         <>

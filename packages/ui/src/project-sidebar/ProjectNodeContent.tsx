@@ -1,7 +1,7 @@
 import { SidebarNativeTooltip, ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { ProjectIdentityHoverCard } from "@/project-sidebar/ProjectIdentityHoverCard.js";
 import { remoteHostLabel } from "@/project-sidebar/RemoteHostSection.js";
-import { memo } from "react";
+import { Fragment, memo } from "react";
 import type { useSortable } from "@dnd-kit/sortable";
 import {
   Ellipsis,
@@ -44,6 +44,11 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu.js";
 import { ProjectTaskRows } from "@/project-sidebar/ProjectTaskRows.js";
+import { FolderAssignMenu } from "@/project-sidebar/folders/FolderAssignMenu.js";
+import {
+  useMenuClosedFolderDraft,
+  type MenuClosedFolderDraft,
+} from "@/project-sidebar/folders/FolderProvider.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { resolveRemoteConnectionPresentation } from "@/lib/remoteConnectionPresentation.js";
 import { RemoteConnectionStateIcon } from "@/remote-connection/RemoteConnectionStateIcon.js";
@@ -120,6 +125,8 @@ export const ProjectNodeContent = memo(function ProjectNodeContent({
   }) {
   const { intl } = useZCodeIntl();
   const msg = (id: string) => intl.formatMessage({ id: `project.${id}` });
+  // 「新建目录并移入」会让行内输入框出现：两个菜单都在卸载后才让它发生，见 useMenuClosedFolderDraft。
+  const menuDraft = useMenuClosedFolderDraft();
   // 修复原因：新项目行曾无条件显示本地文件夹；远程图标只读 Host 现有投影，复用统一五态。
   const remotePresentation = remoteHost
     ? resolveRemoteConnectionPresentation({
@@ -351,8 +358,16 @@ export const ProjectNodeContent = memo(function ProjectNodeContent({
                       </Button>
                     </DropdownMenuTrigger>
                   </ControlHintTooltip>
-                  <DropdownMenuContent align="end">
-                    <ProjectMenuItems actions={management} />
+                  <DropdownMenuContent
+                    align="end"
+                    onCloseAutoFocus={menuDraft.handleMenuCloseAutoFocus}
+                  >
+                    <ProjectMenuItems
+                      actions={management}
+                      project={project}
+                      folderAssign
+                      afterMenuClose={menuDraft.afterMenuClose}
+                    />
                   </DropdownMenuContent>
                 </DropdownMenu>
                 {availability.online ? (
@@ -413,8 +428,17 @@ export const ProjectNodeContent = memo(function ProjectNodeContent({
         </ProjectIdentityHoverCard>
         {/* 非模态菜单只负责导航，避免退出动画与编辑弹窗交错后残留指针锁。 */}
         {/* 完整路径可能比窄屏更宽；按浮层可用宽度收口，再由文件项换行，避免裁掉目标目录。 */}
-        <ContextMenuContent className="max-w-(--radix-context-menu-content-available-width)">
-          <ProjectMenuItems actions={contextActions} context />
+        <ContextMenuContent
+          className="max-w-(--radix-context-menu-content-available-width)"
+          onCloseAutoFocus={menuDraft.handleMenuCloseAutoFocus}
+        >
+          <ProjectMenuItems
+            actions={contextActions}
+            project={project}
+            folderAssign
+            afterMenuClose={menuDraft.afterMenuClose}
+            context
+          />
         </ContextMenuContent>
       </ContextMenu>
       {/* 直接条件卸载曾跳过收起动画；复用旧侧栏的受控高度/透明度生命周期。 */}
@@ -433,29 +457,58 @@ export const ProjectNodeContent = memo(function ProjectNodeContent({
   );
 });
 
-function ProjectMenuItems({
-  actions,
-  context = false,
-}: {
+/** 「移动到目录」排在这个操作之前，让破坏性操作保持在菜单末尾，不紧跟着移动类入口。 */
+const FOLDER_ASSIGN_BEFORE_ACTION = "delete";
+
+type ProjectMenuItemsProps = {
   actions: ProjectRowAction[];
   context?: boolean;
-}) {
+} & (
+  | {
+      /** 附带「移动到目录」子菜单；宿主没有目录能力时该子菜单不渲染。 */
+      folderAssign: true;
+      project: VirtualProject;
+      /** 把「新建目录并移入」推迟到菜单卸载之后，见 useMenuClosedFolderDraft。 */
+      afterMenuClose: MenuClosedFolderDraft["afterMenuClose"];
+    }
+  | { folderAssign?: false; project?: VirtualProject }
+);
+
+function ProjectMenuItems(props: ProjectMenuItemsProps) {
+  const { actions, context = false } = props;
   const Item = context ? ContextMenuItem : DropdownMenuItem;
   const Separator = context ? ContextMenuSeparator : DropdownMenuSeparator;
-  return actions.map((action, index) => [
-    action.separatorBefore && index > 0 ? <Separator key={`${action.id}-separator`} /> : null,
-    <Item
-      key={action.id}
-      disabled={action.disabled}
-      data-testid={`virtual-project-${context && (action.id.startsWith("files-") || action.id === "create-task") ? "context-" : ""}${action.id}`}
-      className={cn(
-        action.destructive && "text-destructive",
-        action.id.startsWith("files-") && "break-all",
-      )}
-      onSelect={action.run}
-    >
-      {action.icon ? <action.icon className="size-4 shrink-0" aria-hidden="true" /> : null}
-      {action.label}
-    </Item>,
-  ]);
+  const anchor = actions.findIndex((action) => action.id === FOLDER_ASSIGN_BEFORE_ACTION);
+  const folderMenu = props.folderAssign ? (
+    <Fragment key="folder-assign">
+      <FolderAssignMenu
+        project={props.project}
+        afterMenuClose={props.afterMenuClose}
+        context={context}
+      />
+    </Fragment>
+  ) : null;
+  return (
+    <>
+      {actions.map((action, index) => [
+        // 找不到锚点时排到菜单末尾，见下方。
+        anchor === index ? folderMenu : null,
+        action.separatorBefore && index > 0 ? <Separator key={`${action.id}-separator`} /> : null,
+        <Item
+          key={action.id}
+          disabled={action.disabled}
+          data-testid={`virtual-project-${context && (action.id.startsWith("files-") || action.id === "create-task") ? "context-" : ""}${action.id}`}
+          className={cn(
+            action.destructive && "text-destructive",
+            action.id.startsWith("files-") && "break-all",
+          )}
+          onSelect={action.run}
+        >
+          {action.icon ? <action.icon className="size-4 shrink-0" aria-hidden="true" /> : null}
+          {action.label}
+        </Item>,
+      ])}
+      {anchor < 0 ? folderMenu : null}
+    </>
+  );
 }

@@ -9,12 +9,18 @@ import { getSafeLocalStorage } from "@/lib/browserEnvironment.js";
 import { readWorkspaceExpansionState } from "@/lib/workspaceExpansionPreference.js";
 
 import { reconcileProjectOrder, moveProjectOrder } from "@/project-sidebar/projectOrder.js";
+import { readAssignments, readFolders } from "@/project-sidebar/folders/folders.js";
+import {
+  useFolderCommands,
+  type FolderPreferenceData,
+} from "@/project-sidebar/folders/useFolderCommands.js";
 
 import { readProjectSidebarView } from "@/project-sidebar/view-preference.js";
 
 const KEY = "zcode-project-sidebar-preferences";
 const EMPTY_AVAILABILITY: ReadonlyMap<string, ProjectAvailability> = new Map();
-interface Preferences {
+/** 侧栏偏好；目录两个字段与顺序、视图存在同一个对象里，一并读写。 */
+interface Preferences extends FolderPreferenceData {
   order: string[];
   view: ProjectSidebarView;
   expanded: Record<string, boolean>;
@@ -66,6 +72,8 @@ export function useProjectSidebarPreferences(
               Object.entries(saved.expanded).filter(([, v]) => typeof v === "boolean"),
             )
           : {},
+      folders: readFolders(saved.folders),
+      assignments: readAssignments(saved.assignments),
     };
   });
   useEffect(() => {
@@ -91,6 +99,12 @@ export function useProjectSidebarPreferences(
                   ),
                 )
               : previous.expanded,
+          // 目录结构同样跨窗口同步：接收时不回写，避免相互覆盖新结构。
+          folders: Array.isArray(value.folders) ? readFolders(value.folders) : previous.folders,
+          assignments:
+            value.assignments && typeof value.assignments === "object"
+              ? readAssignments(value.assignments)
+              : previous.assignments,
         }));
       } catch {
         /* 损坏的偏好不影响当前项目目录。 */
@@ -153,6 +167,21 @@ export function useProjectSidebarPreferences(
       return next;
     });
   }, []);
+  // 目录数据与顺序、视图共用同一个偏好对象：变更统一在这里合并并写回，目录命令保持稳定引用。
+  const changeFolders = useCallback(
+    (recipe: (previous: FolderPreferenceData) => FolderPreferenceData) => {
+      setPreferences((previous) => {
+        const nextFolders = recipe(previous);
+        // 配方原样返回表示没有变化（例如定位时目录链本就展开），不写入也不触发重渲染。
+        if (nextFolders === previous) return previous;
+        const next = { ...previous, ...nextFolders };
+        write(KEY, next);
+        return next;
+      });
+    },
+    [],
+  );
+  const folderCommands = useFolderCommands(preferences, changeFolders);
   return useMemo(
     () => ({
       order: preferences.order,
@@ -193,7 +222,9 @@ export function useProjectSidebarPreferences(
           return next;
         }),
       setExpanded,
+      // 目录数据与命令；契约见 folders/contract.ts 的 FolderPreferenceSlice。
+      folders: folderCommands,
     }),
-    [preferences, changeOrder, setView, setExpanded, legacyExpansion, upgradeKeys],
+    [preferences, changeOrder, setView, setExpanded, legacyExpansion, upgradeKeys, folderCommands],
   );
 }

@@ -13,7 +13,13 @@ import {
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { Plus, MessageCirclePlus, ListChevronsDownUp, ListChevronsUpDown } from "lucide-react";
+import {
+  Plus,
+  MessageCirclePlus,
+  ListChevronsDownUp,
+  ListChevronsUpDown,
+  FolderPlus,
+} from "lucide-react";
 import { WorkspacePurposeSection } from "@/WorkspaceSidebar/WorkspacePurposeSection.js";
 import {
   readSidebarPurposeSectionPreferences,
@@ -23,6 +29,7 @@ import {
 import { Button } from "@/components/ui/button.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { useOptionalFolderContext } from "@/project-sidebar/folders/FolderProvider.js";
 
 // 原因：横向拖动会撑宽 overflow-y:auto 的侧栏并触发水平自动滚动；在碰撞计算前固定纵轴。
 const sectionDragModifiers: Modifier[] = [({ transform }) => ({ ...transform, x: 0 })];
@@ -49,6 +56,8 @@ export function PurposeSections({
 }) {
   const { intl } = useZCodeIntl();
   const msg = (id: string) => intl.formatMessage({ id: `project.${id}` });
+  // 目录是控制端视图层能力：没有目录上下文时不显示新建入口。
+  const folderContext = useOptionalFolderContext();
   const [preferences, setPreferences] = useState(readSidebarPurposeSectionPreferences);
   useLayoutEffect(() => {
     if (!revealSection) return;
@@ -130,6 +139,20 @@ export function PurposeSections({
                         </Button>
                       </ControlHintTooltip>
                     )}
+                    {isProject && folderContext && !folderContext.hidden ? (
+                      <ControlHintTooltip title={msg("folder.new")}>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          className="text-foreground-subtle hover:text-foreground"
+                          data-testid="project-folder-add"
+                          aria-label={msg("folder.new")}
+                          onClick={() => folderContext.requestDraft(null)}
+                        >
+                          <FolderPlus className="size-3.5" />
+                        </Button>
+                      </ControlHintTooltip>
+                    ) : null}
                     <ControlHintTooltip title={msg(isProject ? "new" : "createTask")}>
                       <Button
                         variant="ghost"

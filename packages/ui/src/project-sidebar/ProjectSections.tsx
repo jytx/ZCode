@@ -1,6 +1,5 @@
 import { useContext, type ReactNode } from "react";
 import { ProjectTaskListContext } from "@/project-sidebar/ProjectTaskListContext.js";
-import { SortableProjects } from "@/project-sidebar/SortableProjects.js";
 import type {
   ProjectSidebarProps,
   ProjectTree,
@@ -10,10 +9,13 @@ import type {
 import { selectProjectRows } from "@/project-sidebar/view.js";
 import { ProjectTaskRows } from "@/project-sidebar/ProjectTaskRows.js";
 import { PurposeSections } from "@/project-sidebar/PurposeSections.js";
+import { FolderTree } from "@/project-sidebar/folders/FolderTree.js";
+import type { ProjectFolderNode } from "@/project-sidebar/folders/contract.js";
 export function ProjectSections({
   tree,
   projects,
   directory,
+  folderTreeNodes,
   renderProject,
   onSelect,
   refresh,
@@ -28,6 +30,8 @@ export function ProjectSections({
   tree: ProjectTree;
   projects: VirtualProject[];
   directory: RemoteProjectDirectory;
+  /** 目录树投影：目录分组视图，未归类项目由树自带。 */
+  folderTreeNodes: ProjectFolderNode[];
   renderProject(project: VirtualProject): ReactNode;
   onSelect: ProjectSidebarProps["onSelectTask"];
   refresh(): Promise<void>;
@@ -36,7 +40,8 @@ export function ProjectSections({
   hasExpandedProjects: boolean;
   canToggleProjects: boolean;
   onToggleProjects(): void;
-  onReorder(active: string, over: string): void;
+  /** 排序分区是所在目录（或未归类）的项目集合；全局顺序仍由偏好 owner 维护。 */
+  onReorder(section: VirtualProject[], active: string, over: string): void;
   loading: boolean;
 }) {
   const foreignHosts = new Set(directory.hosts.map((host) => host.id));
@@ -66,11 +71,7 @@ export function ProjectSections({
       onToggleProjects={onToggleProjects}
       onCreate={onCreate}
       projects={
-        <SortableProjects
-          projects={projects.filter((project) => !project.pinned)}
-          renderProject={renderProject}
-          onReorder={onReorder}
-        />
+        <FolderTree nodes={folderTreeNodes} renderProject={renderProject} onReorder={onReorder} />
       }
       tasks={
         // 原因：任务分区遗漏项目内列表的左侧留白，导致整行背景和文字贴左；统一内缩 8px。

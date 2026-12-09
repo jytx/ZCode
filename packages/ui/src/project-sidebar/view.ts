@@ -20,6 +20,9 @@ import {
   areStabilizedValuesEquivalent,
   stabilizeTaskListItems,
 } from "@/v4/taskListItemStabilization.js";
+import { projectKey } from "@/project-sidebar/projectKey.js";
+
+export { projectKey };
 
 /** 活动态只覆盖已有行的 UI sidecar；Controller 快照不能替代项目树的行集合和事实。 */
 export function applyProjectTaskActivities(
@@ -254,10 +257,6 @@ function selectUnreadProjectRows(tree: ProjectTree): ProjectTask[] {
   }
 
   return rows;
-}
-
-export function projectKey(project: Pick<VirtualProject, "id" | "hostId">): string {
-  return JSON.stringify([project.hostId, project.id]);
 }
 
 export function resolveEntryProject(
