@@ -185,4 +185,47 @@ describe("delegation report prompt", () => {
     expect(report.prompt).toContain("2. 「标题 sess_b」已中断");
     expect(report.prompt).toContain("发给对应的会话 ID。");
   });
+
+  it("reports the tasks of one session as one item, never as several sessions", () => {
+    // 真实场景：同一子会话的首轮与续发轮先后被中断。按任务计数时这条回报写着「2 个会话」，
+    // 列出的却是同一个会话 ID。
+    const report = buildDelegationReport([
+      { ...item("sess_a", "interrupted"), commandId: "app-control-1" },
+      { ...item("sess_a", "interrupted"), commandId: "app-control-2" },
+    ])!;
+    expect(report.requestId).toBe(
+      mergedDelegationReportRequestId([
+        delegationReportRequestId("sess_a", "app-control-1"),
+        delegationReportRequestId("sess_a", "app-control-2"),
+      ]),
+    );
+    expect(report.sourceSessionId).toBe("sess_a");
+    expect(report.prompt).toContain(
+      "你派发给会话「标题 sess_a」的 2 个任务已结束：第 1 个已中断，第 2 个已中断。",
+    );
+    expect(report.prompt.match(/- 会话 ID：/g)).toHaveLength(1);
+    expect(report.prompt).not.toContain("个会话已结束");
+    expect(report.prompt).toContain("发给上面的会话 ID。");
+  });
+
+  it("counts sessions in the heading and keeps each completed task's own excerpt", () => {
+    const report = buildDelegationReport([
+      { ...item("sess_a", "completed"), excerpt: "a1" },
+      { ...item("sess_b", "completed"), excerpt: "b1" },
+      { ...item("sess_b", "failed"), commandId: "app-control-b2", reason: "guard.rejected" },
+      { ...item("sess_b", "unknown"), commandId: "app-control-b3" },
+    ])!;
+    // 四个任务、两个会话：标题句说的是会话数。
+    expect(report.prompt).toContain("你派发的 2 个会话已结束：");
+    expect(report.prompt).toContain("1. 「标题 sess_a」已完成\n   - 会话 ID：sess_a");
+    expect(report.prompt).toContain(
+      "2. 「标题 sess_b」的 3 个任务已结束：第 1 个已完成，第 2 个失败（guard.rejected），第 3 个状态未知",
+    );
+    expect(report.prompt.match(/- 会话 ID：sess_b/g)).toHaveLength(1);
+    expect(report.prompt).toContain("   - 其中有任务观察不到终态，不要当作已完成。");
+    // 前面任务的节选不能因为后面还有任务而丢失，并且要能看出属于第几个任务。
+    expect(report.prompt).toContain("   - 第 1 个任务的最后回复节选");
+    expect(report.prompt).toContain("   > b1");
+    expect(report.prompt).toContain("发给对应的会话 ID。");
+  });
 });

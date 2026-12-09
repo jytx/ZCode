@@ -127,19 +127,71 @@ function quoteExcerpt(excerpt: string, indent: string): string {
     .join("\n");
 }
 
-/** index 为 undefined 表示这是唯一的一条，用完整句子；否则是合并回报里的第 index + 1 项。 */
-function formatReportItem(item: DelegationReportItem, index: number | undefined): string {
-  const title = item.title || item.sessionId;
-  const indent = index === undefined ? "" : "   ";
+/** 多任务条目里第 index + 1 个任务的状态短语；失败原因直接括注在状态后，不另起一行。 */
+function formatTaskStatus(item: DelegationReportItem, index: number): string {
+  const label = STATUS_LABELS[item.status];
+  return item.status === "failed" && item.reason
+    ? `第 ${index + 1} 个${label}（${item.reason}）`
+    : `第 ${index + 1} 个${label}`;
+}
+
+/**
+ * 一个子会话在回报里占一项。tasks 是派发给它的各个任务，按到达终态的先后排列。
+ * index 为 undefined 表示整条回报只讲这个会话，用完整句子；否则是合并回报里的第 index + 1 项。
+ *
+ * 修复原因：合并回报曾按任务计数、每个任务各占一项，同一子会话的首轮和续发轮被写成「2 个会话」，
+ * 派发会话据此以为多出了一个不存在的会话。现在同一会话的多个任务并在一项里逐个列状态；
+ * 只有一个任务时沿用原来的写法。
+ */
+function formatReportSession(
+  tasks: readonly DelegationReportItem[],
+  index: number | undefined,
+): string {
+  const first = tasks[0]!;
+  const single = tasks.length === 1;
+  const name = `「${first.title || first.sessionId}」`;
+  const taskOutcomes = tasks.map(formatTaskStatus).join("，");
   const heading =
     index === undefined
-      ? `你派发的会话「${title}」${STATUS_LABELS[item.status]}。`
-      : `${index + 1}. 「${title}」${STATUS_LABELS[item.status]}`;
-  const lines = [heading, `${indent}- 会话 ID：${item.sessionId}`];
-  if (item.status === "failed" && item.reason) lines.push(`${indent}- 失败原因：${item.reason}`);
-  if (item.status === "unknown") lines.push(`${indent}- 观察不到它的终态，不要当作已完成。`);
-  if (item.excerpt) lines.push(`${indent}- ${EXCERPT_LABEL}`, quoteExcerpt(item.excerpt, indent));
-  return lines.join("\n");
+      ? single
+        ? `你派发的会话${name}${STATUS_LABELS[first.status]}。`
+        : `你派发给会话${name}的 ${tasks.length} 个任务已结束：${taskOutcomes}。`
+      : `${index + 1}. ${name}${single ? STATUS_LABELS[first.status] : `的 ${tasks.length} 个任务已结束：${taskOutcomes}`}`;
+  const indent = index === undefined ? "" : "   ";
+  const lines = [heading, `${indent}- 会话 ID：${first.sessionId}`];
+  if (single) {
+    if (first.status === "failed" && first.reason)
+      lines.push(`${indent}- 失败原因：${first.reason}`);
+    if (first.status === "unknown") lines.push(`${indent}- 观察不到它的终态，不要当作已完成。`);
+    if (first.excerpt)
+      lines.push(`${indent}- ${EXCERPT_LABEL}`, quoteExcerpt(first.excerpt, indent));
+    return lines.join("\n");
+  }
+  if (tasks.some((item) => item.status === "unknown"))
+    lines.push(`${indent}- 其中有任务观察不到终态，不要当作已完成。`);
+  // 每个已完成任务的节选各自保留，并标明是第几个任务的：只留最后一个会丢掉前面任务的成果。
+  const excerptLines = tasks.flatMap((item, position) =>
+    item.excerpt
+      ? [
+          `${indent}- 第 ${position + 1} 个任务的${EXCERPT_LABEL}`,
+          quoteExcerpt(item.excerpt, indent),
+        ]
+      : [],
+  );
+  return [...lines, ...excerptLines].join("\n");
+}
+
+/** 同一会话的任务归为一组；组与组之间按各组第一个任务到达终态的先后排列。 */
+function groupTasksBySession(
+  items: readonly DelegationReportItem[],
+): readonly (readonly DelegationReportItem[])[] {
+  const groups = new Map<string, DelegationReportItem[]>();
+  for (const item of items) {
+    const group = groups.get(item.sessionId);
+    if (group) group.push(item);
+    else groups.set(item.sessionId, [item]);
+  }
+  return [...groups.values()];
 }
 
 /**
@@ -157,17 +209,19 @@ export function buildDelegationReport(
       : mergedDelegationReportRequestId(
           items.map((item) => delegationReportRequestId(item.sessionId, item.commandId)),
         );
-  const single = items.length === 1;
-  const head = single
-    ? formatReportItem(first, undefined)
-    : `你派发的 ${items.length} 个会话已结束：\n${items
-        .map((item, index) => formatReportItem(item, index))
+  // 标题句里的数量是去重后的会话数：整条回报只讲一个会话时用完整句子，讲多个会话时每个会话一项。
+  const sessions = groupTasksBySession(items);
+  const oneSession = sessions.length === 1;
+  const head = oneSession
+    ? formatReportSession(sessions[0]!, undefined)
+    : `你派发的 ${sessions.length} 个会话已结束：\n${sessions
+        .map((tasks, index) => formatReportSession(tasks, index))
         .join("\n")}`;
   return {
     requestId,
     sourceSessionId: first.sessionId,
     prompt: `【子会话回报】${head}\n\n需要完整过程用 ReadSession 读取；要继续指示用 SendToSession 发给${
-      single ? "上面的" : "对应的"
+      oneSession ? "上面的" : "对应的"
     }会话 ID。`,
   };
 }

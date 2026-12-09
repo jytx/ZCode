@@ -152,7 +152,7 @@ sequenceDiagram
 | 派发会话正在运行 | 等它当前回合结束再投递 |
 | 派发会话已通过 `WaitSessions` 看到该操作的终态 | 不投递 |
 | 子会话 `needs_attention` | 不回报（父会话无法代批），由气泡和通知体现 |
-| 同一派发会话有多条待回报 | 合并成一条，只唤醒一次 |
+| 同一派发会话有多条待回报 | 合并成一条，只唤醒一次；正文按会话分组，同一子会话的首轮与后续各轮并在一项里 |
 | 目标会话就是派发会话自己 | 不登记 |
 | 观察流失效（owner 重启、断连、序列缺口） | 有界退避重订阅；仍判定不了就回报「状态未知」 |
 | 派发会话或子会话已被删除 | 丢弃并记日志 |
@@ -380,5 +380,6 @@ Host 侧按职责拆成 `delegation.ts` 加 `delegation/` 四个文件：登记�
 - **端到端链路**：桌面 E2E `app-control-delegated-session`（SCT10）第三轮实跑 1/1 通过（`desktop-e2e-20261208095324961-p52360-e6fa879cf76e50bc`）。随后针对试用反馈依次完成两项改进并用真实桌面 E2E 验证：
   1. 解除 `ConversationTurnGroup.tsx` 中 `delegatedSessionCards` 的 `unit.isRunning` 门，并把 `sct10-create-returned` 与 `sct10-target` 升级为 `controlled-stream` 受控流闸门（第五轮 `desktop-e2e-20261208124441113-p8833-730ccff5e3c5ea91` 1/1 通过，13.5 s）；
   2. 会话类调用方省略 `model` 时优先继承派发会话当前模型与思考档位（第七轮 `desktop-e2e-20261208133051970-p57739-5804484eaf1f9183` 1/1 通过，9.6 s）：父会话切到非默认 `e2e-upstream-alt/deepseek-v4-pro$high` 后省略 `model` 派发，子会话完整继承 `e2e-upstream-alt/deepseek-v4-pro$high`，同时验证父会话运行态（`canStop === true`）下气泡立即可见且呈 `running`、点击跳转、结束后自动切回 `idle` 与带来源完成回报。复跑 SCT09（`desktop-e2e-20261208133259777-p61852-a11f6a00190cd8ce`）1/1 通过（27.6 s），显式 `model` 与 `$<level>` 零回归。
+- **合并回报按会话分组（2026-12-09）**：试用里出现过「你派发的 2 个会话已结束」，列出的却是同一个会话 ID——同一子会话的首轮与续发轮各占了一项。现在一个子会话只占一项，多个任务时逐个列状态，标题句里的数量是去重后的会话数；每个已完成任务的节选各自保留。纯函数单测 120 条通过（新增两条），SCT10 复跑记录见[会话覆盖矩阵](../docs/testing/conversation-session-e2e-coverage-matrix.md)。
 - **回报正文**：`@zcode/session-control` 的纯判定与正文构造有 13 条单测覆盖（终态判定、忙碌判定、去重裁决、请求身份、退避上限、节选截断、正文构造）；CLI 工具面的 `reportBack` 有 3 条回归测试。
 - **仍未验证**：父会话回合中途被打断时气泡是否出现；owner 重启后观察流失效与重订阅的真实行为；`readSessionMessages` 的 `backward` 在刚结束回合的会话上的可用性；后台会话待处理通知的点击直达；远端 Source Server、Windows/Linux 与手机实机。
