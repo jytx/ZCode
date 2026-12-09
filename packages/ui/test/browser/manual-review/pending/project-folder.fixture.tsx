@@ -1,13 +1,15 @@
 import "@/styles.css";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import type { IBroadcastService } from "@zcode/services";
 import type { VirtualProject } from "@/project-sidebar/contract.js";
 import { ProjectSidebarNode } from "@/project-sidebar/ProjectSidebarNode.js";
+import { PurposeSections } from "@/project-sidebar/PurposeSections.js";
 import { useProjectSidebarPreferences } from "@/project-sidebar/useProjectSidebarPreferences.js";
-import { FolderProvider, useFolderContext } from "@/project-sidebar/folders/FolderProvider.js";
+import { FolderProvider } from "@/project-sidebar/folders/FolderProvider.js";
 import { FolderTree } from "@/project-sidebar/folders/FolderTree.js";
 import { buildFolderTree } from "@/project-sidebar/folders/folders.js";
+import { resolveToggleAll } from "@/project-sidebar/folders/expansion/toggleAll.js";
 import { ZCodeIntlProvider } from "@/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { ServiceProvider } from "@/hooks/useServices.js";
@@ -51,25 +53,16 @@ const PROJECTS: VirtualProject[] = [
 const noop = () => {};
 const refresh = async () => {};
 
-function NewFolderEntry() {
-  const { hidden, requestDraft } = useFolderContext();
-  return hidden ? null : (
-    <button type="button" data-testid="project-folder-new" onClick={() => requestDraft(null)}>
-      新建目录
-    </button>
-  );
-}
-
 /**
- * 项目行使用生产组件 ProjectSidebarNode：排序外壳、插入线、右键与「更多」菜单都走真实代码，
- * 验收覆盖的是实际行为而不是一份替身。只替换外部数据，做法与 project-device-visibility 验收页一致。
+ * 项目行与项目分区都使用生产组件：排序外壳、插入线、右键与「更多」菜单、「新建目录」
+ * 与「展开 / 收起全部项目」都走真实代码，验收覆盖的是实际行为而不是一份替身。
+ * 只替换外部数据，做法与 project-device-visibility 验收页一致。
  */
 function Fixture() {
   const projects = useMemo(() => PROJECTS, []);
   const preferences = useProjectSidebarPreferences(projects, false);
   const sorted = preferences.sort(projects);
   const nodes = buildFolderTree(sorted, preferences.folders.list, preferences.folders.assignments);
-  const [expanded, setExpanded] = useState<string[]>([]);
   const renderProject = (project: VirtualProject, folderScope?: string) => (
     <ProjectSidebarNode
       key={project.id}
@@ -78,12 +71,8 @@ function Fixture() {
       isDesktop
       availability={{ online: true }}
       tasks={[]}
-      expanded={expanded.includes(project.id)}
-      onExpandedChange={(value) =>
-        setExpanded((current) =>
-          value ? [...current, project.id] : current.filter((id) => id !== project.id),
-        )
-      }
+      expanded={preferences.isExpanded(project)}
+      onExpandedChange={preferences.setExpanded}
       onEdit={noop}
       onViewFiles={refresh}
       onCreateTask={noop}
@@ -96,11 +85,27 @@ function Fixture() {
     <FolderProvider
       folders={preferences.folders.list}
       assignments={preferences.folders.assignments}
+      ungroupedCollapsed={preferences.folders.ungroupedCollapsed}
       commands={preferences.folders}
     >
       <div className="bg-background text-foreground" style={{ width: 280 }} data-testid="sidebar">
-        <NewFolderEntry />
-        <FolderTree nodes={nodes} renderProject={renderProject} onReorder={preferences.reorder} />
+        <PurposeSections
+          projects={
+            <FolderTree
+              nodes={nodes}
+              renderProject={renderProject}
+              onReorder={preferences.reorder}
+            />
+          }
+          tasks={null}
+          onAdd={noop}
+          onCreate={noop}
+          toggleAll={resolveToggleAll(nodes, sorted, {
+            ungroupedCollapsed: preferences.folders.ungroupedCollapsed,
+            isExpanded: preferences.isExpanded,
+            setAllExpanded: preferences.setAllExpanded,
+          })}
+        />
       </div>
     </FolderProvider>
   );

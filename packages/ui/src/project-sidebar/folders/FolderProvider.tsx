@@ -25,6 +25,8 @@ interface FolderDraft {
  */
 export interface FolderContextValue extends FolderCommands {
   folders: ProjectFolder[];
+  /** 「未归类」分组是否折叠；与目录的折叠同属偏好 owner。 */
+  ungroupedCollapsed: boolean;
   /** 目录能力在当前宿主不可用（手机远控没有目录数据）：入口整体隐藏。 */
   hidden: boolean;
   /** 目录菜单目标（按树前序，带缩进深度与路径名）。 */
@@ -47,22 +49,34 @@ const FolderContext = createContext<FolderContextValue | null>(null);
 export function FolderProvider({
   folders,
   assignments,
+  ungroupedCollapsed,
   commands,
   children,
 }: {
   folders: ProjectFolder[];
   assignments: Record<string, string>;
+  ungroupedCollapsed: boolean;
   commands: FolderCommands;
   children: ReactNode;
 }) {
-  const { assign, create, rename, remove, setCollapsed, move, reorderFolders, moveFolder } =
-    commands;
+  const {
+    assign,
+    create,
+    rename,
+    remove,
+    setCollapsed,
+    setUngroupedCollapsed,
+    move,
+    reorderFolders,
+    moveFolder,
+  } = commands;
   const [draft, setDraft] = useState<FolderDraft | null>(null);
   // 手机远控没有目录数据：沿用列表上下文的宿主判定，与项目行的拖拽禁用同源。
   const { isWebRemoteControl = false } = useContext(ProjectTaskListContext);
   const value = useMemo<FolderContextValue>(
     () => ({
       folders,
+      ungroupedCollapsed,
       hidden: isWebRemoteControl,
       targets: buildFolderTargets(folders),
       currentFolderId: (projectKeyValue) => assignments[projectKeyValue] ?? null,
@@ -71,6 +85,7 @@ export function FolderProvider({
       rename,
       remove,
       setCollapsed,
+      setUngroupedCollapsed,
       move,
       reorderFolders,
       moveFolder,
@@ -91,6 +106,7 @@ export function FolderProvider({
     }),
     [
       folders,
+      ungroupedCollapsed,
       isWebRemoteControl,
       assignments,
       assign,
@@ -98,6 +114,7 @@ export function FolderProvider({
       rename,
       remove,
       setCollapsed,
+      setUngroupedCollapsed,
       move,
       reorderFolders,
       moveFolder,

@@ -8,8 +8,9 @@ const root = fileURLToPath(new URL("../../../../../../", import.meta.url));
 const entry = "/packages/ui/test/browser/manual-review/pending/project-folder.fixture.tsx";
 export const projectKey = (id) => JSON.stringify(["local", id]);
 export const TREE = "[data-testid='project-folder-tree']";
-/** 目录夹具：id、名称、父目录；order 由调用方按需要给出。 */
-export const folder = (id, name, parentId = null, extra = {}) => ({
+const PREFERENCE_KEY = "zcode-project-sidebar-preferences";
+/** 目录夹具：id、名称、父目录（null 为顶层）与额外覆盖项，全部显式给出。 */
+export const folder = (id, name, parentId, extra) => ({
   id,
   name,
   parentId,
@@ -17,6 +18,33 @@ export const folder = (id, name, parentId = null, extra = {}) => ({
   collapsed: false,
   ...extra,
 });
+
+/**
+ * 夹具的起始偏好：项目行默认收起。
+ *
+ * 项目行的展开状态走真实的侧栏偏好，而偏好对没有记录过的项目默认是展开的
+ * （沿用旧版单目录的收起偏好）。拖拽用例按收起时的行高计算坐标，所以每个页面都从这里起步。
+ */
+const PROJECT_IDS = ["crm-a", "crm-b", "other", "long"];
+const ROWS_COLLAPSED = Object.fromEntries(PROJECT_IDS.map((id) => [projectKey(id), false]));
+
+/**
+ * 等页面上的进场动画结束，再把页面交给用例。
+ *
+ * 项目分区带着约 300ms 的淡入动画进场。动画还在跑的时候开始拖拽，拖拽库会把落点判到
+ * 别的行上：指针明明在目录标题上，提示却是「排在未归类前面」，松手后什么也没发生。
+ * 元素的位置在这期间并不变化，所以不能靠「位置稳定」来判断，只能等动画本身结束。
+ * 最多等 3 秒，页面若有无限循环的动画也不至于卡住。
+ */
+async function waitEntranceAnimations(page) {
+  await page
+    .waitForFunction(
+      () => document.getAnimations().every((animation) => animation.playState !== "running"),
+      undefined,
+      { timeout: 3_000 },
+    )
+    .catch(() => {});
+}
 
 /** 启动验收页与浏览器。每个测试文件用各自的端口，便于并行运行。 */
 export async function startFolderFixture(port) {
@@ -54,17 +82,24 @@ export async function startFolderFixture(port) {
   const origin = server.resolvedUrls.local[0];
   const browser = await chromium.launch({ channel: "chrome" });
   return {
-    /** 打开验收页；saved 是预置的侧栏偏好，用来直接进入已有的目录结构。 */
+    /**
+     * 打开验收页。saved 是用例自己的预置，叠在起始偏好（项目行收起）之上，
+     * 用来直接进入已有的目录结构或展开状态；刷新时本地已有偏好，不再覆盖。
+     */
     async open(saved) {
       const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
-      await context.addInitScript((saved) => {
-        if (!localStorage.getItem("zcode-project-sidebar-preferences") && saved)
-          localStorage.setItem("zcode-project-sidebar-preferences", JSON.stringify(saved));
-      }, saved);
+      // 展开状态逐个项目合并：用例只给几个项目的 expanded 时，其余项目仍然收起。
+      await context.addInitScript(
+        ([key, initial]) => {
+          if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(initial));
+        },
+        [PREFERENCE_KEY, { ...saved, expanded: { ...ROWS_COLLAPSED, ...saved?.expanded } }],
+      );
       const page = await context.newPage();
       page.setDefaultTimeout(8_000);
       await page.goto(`${origin}fixture`);
       await page.waitForSelector(TREE);
+      await waitEntranceAnimations(page);
       return page;
     },
     async stop() {
@@ -76,8 +111,19 @@ export async function startFolderFixture(port) {
 
 /** 读某个页面的侧栏偏好。 */
 export const readPreferences = (page) =>
-  page.evaluate(() =>
-    JSON.parse(localStorage.getItem("zcode-project-sidebar-preferences") ?? "{}"),
+  page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "{}"), PREFERENCE_KEY);
+
+/** 「展开 / 收起全部项目」按钮：显示哪一种由 aria-label 给出。 */
+const toggleAll = (page) => page.getByTestId("virtual-project-toggle-all");
+const toggleAllLabel = (page) => toggleAll(page).getAttribute("aria-label");
+/** 等按钮显示成指定的一种：点击后以它为准，之后的读取都是新状态。 */
+const waitToggleAllLabel = (page, label) =>
+  page.waitForFunction(
+    (label) =>
+      document
+        .querySelector("[data-testid='virtual-project-toggle-all']")
+        ?.getAttribute("aria-label") === label,
+    label,
   );
 
 const folderNames = (page) =>
@@ -115,6 +161,8 @@ const iconLeft = (locator) =>
 /** 同一个容器里项目行的先后顺序。 */
 const projectOrder = (locator) =>
   locator.evaluateAll((nodes) => nodes.map((node) => node.dataset.projectId));
+/** 项目行自己的任务列表是否展开。 */
+const rowExpanded = (page, id) => projectHandle(page, id).getAttribute("aria-expanded");
 
 /** 等待某个项目行的图标停到指定的横坐标上。 */
 const waitProjectIconLeft = (page, id, left) =>
@@ -165,7 +213,7 @@ async function typeFolderName(page, name) {
  * 先移动超过拖拽库 6px 的激活阈值，再移到目标中心附近；offsetY 为负靠近上沿，为正靠近下沿。
  * 返回放下与取消两个动作，便于在松手前检查拖动中的落点提示。
  */
-async function pickUpTo(page, from, to, offsetY = 0) {
+async function pickUpTo(page, from, to, offsetY) {
   const source = await from.boundingBox();
   const target = await to.boundingBox();
   const startX = source.x + source.width / 2;
@@ -187,7 +235,7 @@ async function pickUpTo(page, from, to, offsetY = 0) {
 }
 
 /** 拖到目标上并松手。 */
-async function drag(page, from, to, offsetY = 0) {
+async function drag(page, from, to, offsetY) {
   await (await pickUpTo(page, from, to, offsetY)).drop();
   await page.waitForTimeout(80);
 }
@@ -209,4 +257,8 @@ export const helpers = {
   typeFolderName,
   pickUpTo,
   drag,
+  toggleAll,
+  toggleAllLabel,
+  waitToggleAllLabel,
+  rowExpanded,
 };

@@ -28,7 +28,7 @@ export function useFolderCommands(
   data: FolderPreferenceData,
   change: (recipe: (previous: FolderPreferenceData) => FolderPreferenceData) => void,
 ): FolderPreferenceSlice {
-  const { folders, assignments } = data;
+  const { folders, assignments, ungroupedCollapsed } = data;
   const create = useCallback(
     (name: string, parentId: string | null): string => {
       const id = createFolderId();
@@ -72,6 +72,17 @@ export function useFolderCommands(
         ...previous,
         folders: setFoldersCollapsed(previous.folders, [id], collapsed),
       }));
+    },
+    [change],
+  );
+  /** 折叠或展开「未归类」分组；状态没有变化时原样返回，不写入也不触发重渲染。 */
+  const setUngroupedCollapsed = useCallback(
+    (collapsed: boolean): void => {
+      change((previous) =>
+        previous.ungroupedCollapsed === collapsed
+          ? previous
+          : { ...previous, ungroupedCollapsed: collapsed },
+      );
     },
     [change],
   );
@@ -135,11 +146,13 @@ export function useFolderCommands(
     () => ({
       list: folders,
       assignments,
+      ungroupedCollapsed,
       create,
       rename,
       remove,
       assign,
       setCollapsed,
+      setUngroupedCollapsed,
       expandChain,
       move,
       reorderFolders,
@@ -148,11 +161,13 @@ export function useFolderCommands(
     [
       folders,
       assignments,
+      ungroupedCollapsed,
       create,
       rename,
       remove,
       assign,
       setCollapsed,
+      setUngroupedCollapsed,
       expandChain,
       move,
       reorderFolders,

@@ -30,6 +30,7 @@ import { Button } from "@/components/ui/button.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useOptionalFolderContext } from "@/project-sidebar/folders/FolderProvider.js";
+import type { ExpansionToggle } from "@/project-sidebar/folders/expansion/toggleAll.js";
 
 // 原因：横向拖动会撑宽 overflow-y:auto 的侧栏并触发水平自动滚动；在碰撞计算前固定纵轴。
 const sectionDragModifiers: Modifier[] = [({ transform }) => ({ ...transform, x: 0 })];
@@ -40,24 +41,24 @@ export function PurposeSections({
   tasks,
   onAdd,
   onCreate,
-  hasExpandedProjects,
-  canToggleProjects,
-  onToggleProjects,
+  toggleAll,
   revealSection,
 }: {
   projects: ReactNode;
   tasks: ReactNode;
   onAdd(): void;
   onCreate(): void;
-  hasExpandedProjects: boolean;
-  canToggleProjects: boolean;
-  onToggleProjects(): void;
+  /** 「展开 / 收起全部项目」：同时作用于目录、未归类分组与项目行。 */
+  toggleAll: ExpansionToggle;
   revealSection?: "projects" | "conversations";
 }) {
   const { intl } = useZCodeIntl();
   const msg = (id: string) => intl.formatMessage({ id: `project.${id}` });
   // 目录是控制端视图层能力：没有目录上下文时不显示新建入口。
   const folderContext = useOptionalFolderContext();
+  // 界面上有看得见的展开内容时显示「收起全部」，否则显示「展开全部」。
+  const collapseAll = toggleAll.hasExpandedContent;
+  const toggleLabel = msg(collapseAll ? "collapseAll" : "expandAll");
   const [preferences, setPreferences] = useState(readSidebarPurposeSectionPreferences);
   useLayoutEffect(() => {
     if (!revealSection) return;
@@ -119,19 +120,17 @@ export function PurposeSections({
                 action={
                   <>
                     {isProject && (
-                      <ControlHintTooltip
-                        title={msg(hasExpandedProjects ? "collapseAll" : "expandAll")}
-                      >
+                      <ControlHintTooltip title={toggleLabel}>
                         <Button
                           variant="ghost"
                           size="icon-sm"
                           className="text-foreground-subtle hover:text-foreground"
                           data-testid="virtual-project-toggle-all"
-                          aria-label={msg(hasExpandedProjects ? "collapseAll" : "expandAll")}
-                          disabled={!canToggleProjects}
-                          onClick={onToggleProjects}
+                          aria-label={toggleLabel}
+                          disabled={!toggleAll.canToggle}
+                          onClick={toggleAll.onToggle}
                         >
-                          {hasExpandedProjects ? (
+                          {collapseAll ? (
                             <ListChevronsDownUp className="size-3.5" />
                           ) : (
                             <ListChevronsUpDown className="size-3.5" />

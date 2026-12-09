@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
@@ -46,7 +45,8 @@ function UngroupedGroup({
   renderProject,
 }: FolderTreeProps & { projects: VirtualProject[] }) {
   const { intl } = useZCodeIntl();
-  const [collapsed, setCollapsed] = useState(false);
+  // 折叠状态与目录同属偏好 owner：「展开 / 收起全部」要一起切换，刷新后也要保留。
+  const { ungroupedCollapsed, setUngroupedCollapsed } = useFolderContext();
   const { setNodeRef } = useDroppable({
     id: folderDragId(UNGROUPED_SCOPE),
     data: UNGROUPED_DATA,
@@ -60,9 +60,9 @@ function UngroupedGroup({
         headerRef={setNodeRef}
         dropId={folderDragId(UNGROUPED_SCOPE)}
         level={0}
-        collapsed={collapsed}
+        collapsed={ungroupedCollapsed}
         count={projects.length}
-        onToggle={() => setCollapsed((current) => !current)}
+        onToggle={() => setUngroupedCollapsed(!ungroupedCollapsed)}
         testId="project-folder-ungrouped"
         drop={dropZone}
         name={
@@ -71,7 +71,7 @@ function UngroupedGroup({
           </span>
         }
       />
-      {collapsed ? null : (
+      {ungroupedCollapsed ? null : (
         <div style={{ paddingLeft: folderIndent(1) }}>
           <SortableContext items={projectKeys} strategy={withinContextStrategy}>
             {projects.map((project) => renderProject(project, UNGROUPED_SCOPE))}

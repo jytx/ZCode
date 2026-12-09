@@ -47,7 +47,7 @@ test("FOLDER: 没有目录时项目列表保持平铺，不出现「未归类」
 test("FOLDER: 新建目录与子目录、按层级缩进、移动项目、折叠与刷新保留", async () => {
   const page = await fx.open();
   try {
-    await page.getByTestId("project-folder-new").click();
+    await page.getByTestId("project-folder-add").click();
     await typeFolderName(page, "CRM");
     await page.getByTestId(NAME_INPUT).press("Enter");
     await page.waitForSelector("[data-testid='project-folder-name']:text-is('CRM')");
@@ -108,7 +108,7 @@ test("FOLDER: 新建目录与子目录、按层级缩进、移动项目、折叠
 test("FOLDER: 「新建目录并移入」建成即归类，取消后不残留待移动的项目", async () => {
   const page = await fx.open();
   try {
-    await page.getByTestId("project-folder-new").click();
+    await page.getByTestId("project-folder-add").click();
     await typeFolderName(page, "CRM");
     await page.getByTestId(NAME_INPUT).press("Enter");
     await page.waitForSelector("[data-testid='project-folder-name']:text-is('CRM')");
@@ -131,7 +131,7 @@ test("FOLDER: 「新建目录并移入」建成即归类，取消后不残留待
     await moveTo(page, "crm-b", "新建目录并移入");
     await waitDraftKeepsFocus(page);
     await page.getByTestId(NAME_INPUT).press("Escape");
-    await page.getByTestId("project-folder-new").click();
+    await page.getByTestId("project-folder-add").click();
     await typeFolderName(page, "临时");
     await page.getByTestId(NAME_INPUT).press("Enter");
     await page.waitForSelector("[data-testid='project-folder-name']:text-is('临时')");
@@ -147,7 +147,7 @@ test("FOLDER: 目录计数含子目录里的项目，父目录显示这一支的
   const page = await fx.open({
     view: "projects",
     order: [],
-    folders: [folder("a", "A"), folder("b", "B", "a"), folder("c", "C", "b")],
+    folders: [folder("a", "A", null, {}), folder("b", "B", "a", {}), folder("c", "C", "b", {})],
     assignments: { [projectKey("crm-a")]: "c", [projectKey("crm-b")]: "c" },
   });
   try {
@@ -165,7 +165,7 @@ test("FOLDER: 嵌套超过三级后缩进封顶，目录行与项目行都不再
     view: "projects",
     order: [],
     folders: levels.map((name, index) =>
-      folder(`f${index}`, name, index === 0 ? null : `f${index - 1}`),
+      folder(`f${index}`, name, index === 0 ? null : `f${index - 1}`, {}),
     ),
     assignments: { [projectKey("crm-a")]: "f4" },
   });

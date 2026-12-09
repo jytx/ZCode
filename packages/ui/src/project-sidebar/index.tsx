@@ -54,6 +54,7 @@ import { RemoteProjectPicker } from "@/project-sidebar/RemoteProjectPicker.js";
 import { ProjectSections } from "@/project-sidebar/ProjectSections.js";
 import { FolderProvider } from "@/project-sidebar/folders/FolderProvider.js";
 import { buildFolderTree } from "@/project-sidebar/folders/folders.js";
+import { resolveToggleAll } from "@/project-sidebar/folders/expansion/toggleAll.js";
 import { ProjectSidebarListHeader } from "@/project-sidebar/ProjectSidebarListHeader.js";
 import { ProjectSidebarNavigation } from "@/project-sidebar/ProjectSidebarNavigation.js";
 import { HomeOnlyWorkspaceRows } from "@/project-sidebar/HomeOnlyWorkspaceRows.js";
@@ -276,7 +277,12 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
   const expandableProjects = projects.filter(
     (project) => availability.get(projectKey(project))?.online !== false,
   );
-  const hasExpandedProjects = expandableProjects.some(preferences.isExpanded);
+  // 「展开 / 收起全部」同时作用于目录：目录折叠时项目行不渲染，只改项目行的展开状态界面上看不出变化。
+  const toggleAll = resolveToggleAll(folderTreeNodes, expandableProjects, {
+    ungroupedCollapsed: preferences.folders.ungroupedCollapsed,
+    isExpanded: preferences.isExpanded,
+    setAllExpanded: preferences.setAllExpanded,
+  });
   const reorder = (active: string, over: string) => {
     const source = projects.find((item) => projectKey(item) === active);
     const target = projects.find((item) => projectKey(item) === over);
@@ -389,6 +395,7 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
                           <FolderProvider
                             folders={preferences.folders.list}
                             assignments={preferences.folders.assignments}
+                            ungroupedCollapsed={preferences.folders.ungroupedCollapsed}
                             commands={preferences.folders}
                           >
                             <ProjectSections
@@ -403,11 +410,7 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
                               refresh={refresh}
                               onCreate={() => action(() => start())}
                               onAddProject={() => setCreating(true)}
-                              hasExpandedProjects={hasExpandedProjects}
-                              canToggleProjects={expandableProjects.length > 0}
-                              onToggleProjects={() =>
-                                preferences.setAllExpanded(expandableProjects, !hasExpandedProjects)
-                              }
+                              toggleAll={toggleAll}
                             />
                           </FolderProvider>
                         </>

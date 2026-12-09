@@ -33,6 +33,8 @@ export function placeProjectInFolder(
         ? data.order
         : [...rest.slice(0, insertAt), input.projectKeyValue, ...rest.slice(insertAt)],
     assignments: assignProjectToFolder(data.assignments, input.projectKeyValue, input.folderId),
+    // 拖动项目与「未归类」是否折叠无关，原样带过去。
+    ungroupedCollapsed: data.ungroupedCollapsed,
   };
 }
 

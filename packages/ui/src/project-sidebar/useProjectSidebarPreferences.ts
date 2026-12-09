@@ -9,7 +9,11 @@ import { getSafeLocalStorage } from "@/lib/browserEnvironment.js";
 import { readWorkspaceExpansionState } from "@/lib/workspaceExpansionPreference.js";
 
 import { reconcileProjectOrder, moveProjectOrder } from "@/project-sidebar/projectOrder.js";
-import { readAssignments, readFolders } from "@/project-sidebar/folders/folders.js";
+import {
+  readAssignments,
+  readFolders,
+  setFoldersCollapsed,
+} from "@/project-sidebar/folders/folders.js";
 import type { FolderPreferenceData } from "@/project-sidebar/folders/contract.js";
 import { useFolderCommands } from "@/project-sidebar/folders/useFolderCommands.js";
 
@@ -72,6 +76,8 @@ export function useProjectSidebarPreferences(
           : {},
       folders: readFolders(saved.folders),
       assignments: readAssignments(saved.assignments),
+      // 旧偏好里没有这个字段：只有明确存了 true 才算折叠。
+      ungroupedCollapsed: saved.ungroupedCollapsed === true,
     };
   });
   useEffect(() => {
@@ -103,6 +109,11 @@ export function useProjectSidebarPreferences(
             value.assignments && typeof value.assignments === "object"
               ? readAssignments(value.assignments)
               : previous.assignments,
+          // 「未归类」的折叠与目录存在同一个偏好对象里，随目录结构一起同步。
+          ungroupedCollapsed:
+            typeof value.ungroupedCollapsed === "boolean"
+              ? value.ungroupedCollapsed
+              : previous.ungroupedCollapsed,
         }));
       } catch {
         /* 损坏的偏好不影响当前项目目录。 */
@@ -206,6 +217,8 @@ export function useProjectSidebarPreferences(
         (project.hostId === "local" && project.roots.length === 1
           ? legacyExpansion[project.roots[0]!.rootPath] !== false
           : true),
+      // 「展开 / 收起全部」同时作用于目录与「未归类」分组，三样状态在同一次更新里一起改。
+      // 原因：目录折叠时项目行不渲染，只改项目行的展开状态，界面上看不出任何变化。
       setAllExpanded: (items: VirtualProject[], expanded: boolean) =>
         setPreferences((previous) => {
           // 批量操作仍写同一个偏好对象，避免逐项更新覆盖同批次中的其他项目。
@@ -215,6 +228,14 @@ export function useProjectSidebarPreferences(
               ...previous.expanded,
               ...Object.fromEntries(items.map((project) => [projectKey(project), expanded])),
             },
+            folders: setFoldersCollapsed(
+              previous.folders,
+              previous.folders.map((folder) => folder.id),
+              !expanded,
+            ),
+            // 没有任何目录时不显示「未归类」标题，它的折叠状态不保留：
+            // 否则会残留到之后新建的第一个目录上，其它项目看起来像是消失了。
+            ungroupedCollapsed: previous.folders.length > 0 && !expanded,
           };
           write(KEY, next);
           return next;

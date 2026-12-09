@@ -12,6 +12,7 @@ import { PurposeSections } from "@/project-sidebar/PurposeSections.js";
 import { FolderTree } from "@/project-sidebar/folders/FolderTree.js";
 import type { RenderFolderProject } from "@/project-sidebar/folders/FolderRow.js";
 import type { ProjectFolderNode } from "@/project-sidebar/folders/contract.js";
+import type { ExpansionToggle } from "@/project-sidebar/folders/expansion/toggleAll.js";
 export function ProjectSections({
   tree,
   projects,
@@ -22,9 +23,7 @@ export function ProjectSections({
   refresh,
   onCreate,
   onAddProject,
-  hasExpandedProjects,
-  canToggleProjects,
-  onToggleProjects,
+  toggleAll,
   onReorder,
   loading,
 }: {
@@ -38,9 +37,8 @@ export function ProjectSections({
   refresh(): Promise<void>;
   onCreate(): void;
   onAddProject(): void;
-  hasExpandedProjects: boolean;
-  canToggleProjects: boolean;
-  onToggleProjects(): void;
+  /** 「展开 / 收起全部项目」按钮：目录、未归类分组与项目行一起切换。 */
+  toggleAll: ExpansionToggle;
   /** 排序分区是所在目录（或未归类）的项目集合；全局顺序仍由偏好 owner 维护。 */
   onReorder(section: VirtualProject[], active: string, over: string): void;
   loading: boolean;
@@ -67,9 +65,7 @@ export function ProjectSections({
     <PurposeSections
       revealSection={revealSection}
       onAdd={onAddProject}
-      hasExpandedProjects={hasExpandedProjects}
-      canToggleProjects={canToggleProjects}
-      onToggleProjects={onToggleProjects}
+      toggleAll={toggleAll}
       onCreate={onCreate}
       projects={
         <FolderTree nodes={folderTreeNodes} renderProject={renderProject} onReorder={onReorder} />

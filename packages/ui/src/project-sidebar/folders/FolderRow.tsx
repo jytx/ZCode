@@ -160,7 +160,7 @@ export function FolderHeader({
   name,
   editing,
   drag,
-  drop = null,
+  drop,
   dropId,
   headerRef,
   className,
@@ -180,8 +180,8 @@ export function FolderHeader({
   editing?: ReactNode;
   /** 拖拽手柄；不提供时这一行不可拖动。 */
   drag?: FolderHeaderDrag | null;
-  /** 落点提示。 */
-  drop?: FolderHeaderDrop | null;
+  /** 落点提示；当前没有命中任何落点时为 null。 */
+  drop: FolderHeaderDrop | null;
   /**
    * 这一行作为落点时的标识，与拖拽库的落点 id 一致。
    *

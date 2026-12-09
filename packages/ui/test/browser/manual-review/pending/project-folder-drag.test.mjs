@@ -34,7 +34,7 @@ const PROJECTS = "section[data-project-id]";
 const withFolder = () => ({
   view: "projects",
   order: [projectKey("crm-a"), projectKey("crm-b"), projectKey("other")],
-  folders: [folder("crm", "CRM")],
+  folders: [folder("crm", "CRM", null, {})],
   assignments: { [projectKey("crm-a")]: "crm", [projectKey("crm-b")]: "crm" },
 });
 /** 两个同级目录，外加一个 CRM 的子目录，用于验证改层级与防成环。 */
@@ -51,7 +51,7 @@ const withNestedFolders = () => ({
 test("DRAG: 拖项目到目录标题上，移入并排在最后，刷新后保留", async () => {
   const page = await fx.open(withFolder());
   try {
-    const held = await pickUpTo(page, projectHandle(page, "other"), folderRow(page, "CRM"));
+    const held = await pickUpTo(page, projectHandle(page, "other"), folderRow(page, "CRM"), 0);
     // 跨目录时被拖的行自己不会跟着指针走；跟随指针的是浮层，原位置变成半透明占位。
     // 只看数据结果的用例发现不了「拖的东西看不见」，所以在这里盯住拖动中的界面。
     const overlay = page.getByTestId("project-folder-drag-overlay");
@@ -117,6 +117,7 @@ test("DRAG: 拖项目到「未归类」标题上，移回未归类", async () =>
       page,
       projectHandle(page, "crm-a"),
       page.getByTestId("project-folder-ungrouped-row"),
+      0,
     );
     // 未归类原本有 OTHER 和名称最长的项目，crm-a 移回后是三个。
     assert.equal(await page.locator(`${UNGROUPED} ${PROJECTS}`).count(), 3);
@@ -158,7 +159,7 @@ test("DRAG: 拖目录时项目行不是落点，目录不会进入别的目录",
     assignments: { [projectKey("crm-a")]: "b" },
   });
   try {
-    const held = await pickUpTo(page, folderRow(page, "A"), projectRow(page, "crm-a"));
+    const held = await pickUpTo(page, folderRow(page, "A"), projectRow(page, "crm-a"), 0);
     // 拖动中：项目行上没有插入线。目录只能落在目录标题上，同级目录 B 也不是这次的落点，
     // 不该给出排序提示——旧的实现会提示「排在 B 后面」，松手却什么也没发生。
     assert.equal(await projectRow(page, "crm-a").getByTestId("project-drop-indicator").count(), 0);
@@ -208,11 +209,11 @@ test("DRAG: 拖项目到已展开的高目录标题上，落点是标题而不�
   const page = await fx.open({
     view: "projects",
     order: [projectKey("crm-a"), projectKey("crm-b"), projectKey("other")],
-    folders: [folder("tall", "高目录"), folder("small", "小目录", null, { order: 1 })],
+    folders: [folder("tall", "高目录", null, {}), folder("small", "小目录", null, { order: 1 })],
     assignments: { [projectKey("crm-a")]: "tall", [projectKey("crm-b")]: "tall" },
   });
   try {
-    const held = await pickUpTo(page, projectHandle(page, "other"), folderRow(page, "小目录"));
+    const held = await pickUpTo(page, projectHandle(page, "other"), folderRow(page, "小目录"), 0);
     assert.equal(await folderRow(page, "小目录").getAttribute("data-drop-into"), "true");
     await held.drop();
     const saved = await readPreferences(page);
@@ -254,7 +255,7 @@ const EDGE_OFFSET = 11;
 test("DRAG: 拖目录到另一个目录中部，成为它的子目录，刷新后保留", async () => {
   const page = await fx.open(withNestedFolders());
   try {
-    const held = await pickUpTo(page, folderRow(page, "CRM"), folderRow(page, "运维"));
+    const held = await pickUpTo(page, folderRow(page, "CRM"), folderRow(page, "运维"), 0);
     // 中部提示「放进去」：整行高亮。
     assert.equal(await folderRow(page, "运维").getAttribute("data-drop-into"), "true");
     await held.drop();
@@ -301,7 +302,7 @@ test("DRAG: 拖目录到同级目录的上沿或下沿，只换顺序不改层�
 test("DRAG: 拖目录到自己的子目录上无效，不会成环", async () => {
   const page = await fx.open(withNestedFolders());
   try {
-    const held = await pickUpTo(page, folderRow(page, "CRM"), folderRow(page, "后端"));
+    const held = await pickUpTo(page, folderRow(page, "CRM"), folderRow(page, "后端"), 0);
     // 自己的子孙不作为落点：这一行不给任何放置提示。
     assert.equal(await folderRow(page, "后端").getAttribute("data-drop-into"), null);
     assert.equal(await folderRow(page, "后端").getAttribute("data-drop-position"), null);

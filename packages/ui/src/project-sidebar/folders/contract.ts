@@ -56,6 +56,8 @@ export type ProjectFolderNode = ProjectFolderTreeNode | ProjectUngroupedNode;
 export interface FolderPreferenceSlice {
   list: ProjectFolder[];
   assignments: Record<string, string>;
+  /** 「未归类」分组是否折叠；没有任何目录时不显示这个分组，一律为 false。 */
+  ungroupedCollapsed: boolean;
   /** 移动项目到目录；folderId 为 null 表示移回未归类。 */
   assign(projectKeyValue: string, folderId: string | null): void;
   /** 新建目录并返回新目录 id。 */
@@ -64,6 +66,8 @@ export interface FolderPreferenceSlice {
   /** 删除目录：子目录提升为同级，目录内项目回到未归类。 */
   remove(id: string): void;
   setCollapsed(id: string, collapsed: boolean): void;
+  /** 折叠或展开「未归类」分组；它与目录的折叠存在同一个偏好对象里。 */
+  setUngroupedCollapsed(collapsed: boolean): void;
   /** 展开目录及其全部祖先；折叠目录下的项目行不渲染，定位任务前由侧栏直接调用。 */
   expandChain(folderId: string): void;
   /**
@@ -106,6 +110,8 @@ export interface FolderPreferenceData {
   assignments: Record<string, string>;
   /** 全局项目顺序，键与 projectKey 一致。 */
   order: string[];
+  /** 「未归类」分组是否折叠；旧偏好里没有这个字段时视为展开。 */
+  ungroupedCollapsed: boolean;
 }
 
 /** 目录上下文下发的命令：切片里除 expandChain 以外的部分，与偏好实现共用同一份签名。 */
@@ -116,6 +122,7 @@ export type FolderCommands = Pick<
   | "rename"
   | "remove"
   | "setCollapsed"
+  | "setUngroupedCollapsed"
   | "move"
   | "reorderFolders"
   | "moveFolder"
