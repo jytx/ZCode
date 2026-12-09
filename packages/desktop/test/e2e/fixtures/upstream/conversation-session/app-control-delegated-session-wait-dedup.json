@@ -1,0 +1,234 @@
+{
+  "version": 1,
+  "caseName": "app-control-delegated-session-wait-dedup",
+  "spec": "./test/e2e/conversation-session/session-control/app-control-delegated-session-wait-dedup.test.ts",
+  "fixtures": [
+    {
+      "id": "sct11-title",
+      "description": "SCT11 标题生成",
+      "metadata": {
+        "kind": "common",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": ["Generate a concise title", "E2E_SCT11"]
+      },
+      "response": {
+        "statusCode": 200,
+        "text": {
+          "text": "{\"title\":\"E2E_SCT11\"}"
+        }
+      }
+    },
+    {
+      "id": "sct11-caller-ready",
+      "description": "SCT11 派发会话第一轮",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": ["E2E_SCT11_CALLER", "E2E_READONLY_TOOL_FILE_CONTENT"],
+        "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "text": {
+          "text": "upstream-e2e-ok"
+        }
+      },
+      "maxMatches": 1
+    },
+    {
+      "id": "sct11-projects",
+      "description": "SCT11 列出项目",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "lastUserMessageIncludes": ["E2E_SCT11_ACTION_PROJECTS:"],
+        "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "toolUse": {
+          "name": "ListProjects",
+          "id": "toolu_sct11_projects",
+          "input": {
+            "query": "ZCodeProject"
+          }
+        }
+      },
+      "maxMatches": 1
+    },
+    {
+      "id": "sct11-projects-returned",
+      "description": "SCT11 列出项目后",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": ["E2E_SCT11_ACTION_PROJECTS:", "toolu_sct11_projects"],
+        "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "text": {
+          "text": "SCT11_PROJECTS_RETURNED"
+        }
+      },
+      "maxMatches": 1
+    },
+    {
+      "id": "sct11-create",
+      "description": "SCT11 派发子会话",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "lastUserMessageIncludes": ["E2E_SCT11_ACTION_CREATE:", "E2E_SCT11_CREATE"],
+        "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "toolUse": {
+          "name": "CreateSession",
+          "id": "toolu_sct11_create",
+          "input": {
+            "project": "{{appControlResult:toolu_sct11_projects.projects.0.project}}",
+            "prompt": "E2E_SCT11_TARGET"
+          }
+        }
+      },
+      "maxMatches": 1
+    },
+    {
+      "id": "sct11-wait",
+      "description": "SCT11 派发会话等待子会话（响应延迟 8 秒，让子会话先结束）",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "delayed-tool-use",
+        "source": "synthetic",
+        "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行。故意延迟 8 秒才回 WaitSessions：子会话在这一窗口里先跑完，Host 的派发冲刷先于 wait 订阅建立，去重事实必须等派发会话空闲之后再读才生效。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": ["E2E_SCT11_ACTION_CREATE:", "toolu_sct11_create"],
+        "bodyExcludes": ["toolu_sct11_wait", "Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "delayMs": 8000,
+        "toolUse": {
+          "name": "WaitSessions",
+          "id": "toolu_sct11_wait",
+          "input": {
+            "operations": [
+              {
+                "sessionId": "{{appControlResult:toolu_sct11_create.session.sessionId}}",
+                "commandId": "{{appControlResult:toolu_sct11_create.operation.commandId}}"
+              }
+            ],
+            "mode": "all",
+            "timeoutMs": 30000
+          }
+        }
+      },
+      "maxMatches": 1
+    },
+    {
+      "id": "sct11-wait-returned",
+      "description": "SCT11 派发会话拿到等待结果后",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": ["E2E_SCT11_ACTION_CREATE:", "toolu_sct11_wait"],
+        "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "text": {
+          "text": "SCT11_WAIT_RETURNED"
+        }
+      },
+      "maxMatches": 1
+    },
+    {
+      "id": "sct11-target",
+      "description": "SCT11 子会话第一轮（立即跑完，让 Host 侧派发冲刷先启动）",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行。子会话这一轮立即结束，使 Host 的派发冲刷在父会话的 wait 订阅建立之前就已启动。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "lastUserMessageIncludes": ["E2E_SCT11_TARGET"],
+        "lastUserMessageExcludes": ["E2E_SCT11_ACTION_"],
+        "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "text": {
+          "text": "SCT11_TARGET_DONE"
+        }
+      },
+      "maxMatches": 1
+    },
+    {
+      "id": "sct11-report-received",
+      "description": "SCT11 派发会话收到完成回报（修复前才会命中）",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行。修复后本条不应被命中；命中即说明父会话已通过 wait 知道结果却仍被回报了一次。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": ["【子会话回报】", "E2E_SCT11"],
+        "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "text": {
+          "text": "SCT11_REPORT_ACKNOWLEDGED"
+        }
+      },
+      "maxMatches": 1
+    }
+  ]
+}

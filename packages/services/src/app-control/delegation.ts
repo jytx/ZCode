@@ -135,12 +135,15 @@ export function createAppDelegationTracker(
   async function flush(dispatcherSessionId: string): Promise<void> {
     try {
       for (;;) {
-        const observedKeys = observed.get(dispatcherSessionId);
         const batch = await delivery.collectBatch({
           pending: () => pendingFor(dispatcherSessionId),
-          observedKeys: observedKeys ?? new Set<string>(),
+          // 去重事实同样要等派发会话空闲之后再读：冲刷开始时它通常还没被 wait 观察到，
+          // 提前取到的是空集合，等待期间 wait 的打标会落进另一份集合而这里看不到，
+          // 于是派发会话已经用 WaitSessions 等到的结果仍会被回报一次。
+          observedKeys: () => observed.get(dispatcherSessionId) ?? new Set<string>(),
         });
         // 已被 wait 看到的登记就此了结：派发会话已经知道结果，永远不会再投递。
+        const observedKeys = observed.get(dispatcherSessionId);
         for (const entry of batch.seenByWait) {
           const key = delegationOperationKey(entry.target);
           entries.delete(key);

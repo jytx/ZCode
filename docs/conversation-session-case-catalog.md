@@ -34,6 +34,7 @@ prewarming/running、后台工作及独立 compact；不扩展 pending interacti
 | SCT08 | 独立 TUI 的发起会话（yolo）已建后台根，发起者回合已结束 | 后台工具需要审批，用户允许/拒绝；headless 同场景 | 面板标明来源后台会话；发起者的 yolo 不传给目标；允许后工具真实执行，拒绝不执行；wait 返回 needs_attention 且不代答；headless 立即拒绝不悬挂                                                                                           | accepted |
 | SCT09 | App 位置的发起会话；模型目录里有一个声明四档并把档位写进请求参数的模型，另一个模型 id 挂在两个 Provider 下 | ListModels、CreateSession（`model` 带 `$<level>`、裸 `modelId`、不带后缀、省略、未知档位） | 点名的档位成为新会话自己的配置：会话配置锚点、CLI 持久选择、普通续发与冷恢复后的真实请求都是它，目标 Provider 和模型不变。不带后缀取该模型最高档；省略 `model` 用偏好选择；裸 id 重名与未知档位返回 `invalid_input` 并列出可用档位，不建会话；独立 CLI 位置不在本条范围 | accepted |
 | SCT10 | App 位置的发起会话切到非默认供应商/模型与非最高档位后，在同一轮里省略 `model` 创建子会话，且发起会话后续响应与子会话第一轮同时处于运行态；子会话随后跑完一轮 | CreateSession（默认开启回报、省略 `model`）、受控流运行窗口、子会话的一轮工作 | CreateSession 成功回执到达后，即使发起会话尚未结束（`canStop === true`），回合尾部立即出现子会话气泡（指向真实子会话、可点击且呈 `running` 转圈态）；点击跳到子会话后确认子会话完整继承了发起会话的非默认供应商、模型与思考档位；子会话进入终态后，原回合气泡自动切回 `idle` 并显示预览，完成回报作为一条带来源（子会话）的输入回到发起会话，父会话据此开新回合；派发关系不写进 CLI 的 `parent_id`，子会话仍是独立根会话 | accepted |
+| SCT11 | App 位置的发起会话在同一轮里派发子会话，并在子会话结束之后才发起等待该操作的 `WaitSessions`（等待工具调用被延迟，子会话先跑完） | CreateSession（默认开启回报）、WaitSessions（等真实 operation 终态）、受控延迟窗口 | 等待回执为 `completed` 且等到的正是被派发的那个操作，说明发起会话已通过等待看到终态；此后 Host 不得再把同一操作作为完成回报投递一次（上游请求里不出现回报正文，发起会话的输入行里也没有带来源的回报行）；子会话仍是独立根会话 | accepted |
 
 2026-10-23 补齐工具 E2E：12 个 App 工具与 8 个独立 CLI 工具都必须经过实际工具调用，并断言所属 owner 的结果；注册数量、UI 准备数据和直接调用 control port 不计工具 E2E。复用 SCT01–SCT07，不另建产品行为。
 

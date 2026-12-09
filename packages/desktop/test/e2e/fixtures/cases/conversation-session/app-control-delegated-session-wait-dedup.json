@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "caseName": "app-control-delegated-session-wait-dedup",
+  "spec": "./test/e2e/conversation-session/session-control/app-control-delegated-session-wait-dedup.test.ts",
+  "providerFixtures": [
+    "./test/e2e/fixtures/upstream/common.json",
+    "./test/e2e/fixtures/upstream/conversation-session/app-control-delegated-session-wait-dedup.json"
+  ],
+  "fileFixtures": [],
+  "requests": [
+    {
+      "id": "sct11-title",
+      "kind": "common",
+      "timingPolicy": "fast-text",
+      "source": "synthetic",
+      "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+    },
+    {
+      "id": "sct11-caller-ready",
+      "kind": "main",
+      "timingPolicy": "fast-text",
+      "source": "synthetic",
+      "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+    },
+    {
+      "id": "sct11-projects",
+      "kind": "main",
+      "timingPolicy": "fast-text",
+      "source": "synthetic",
+      "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+    },
+    {
+      "id": "sct11-projects-returned",
+      "kind": "main",
+      "timingPolicy": "fast-text",
+      "source": "synthetic",
+      "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+    },
+    {
+      "id": "sct11-create",
+      "kind": "main",
+      "timingPolicy": "fast-text",
+      "source": "synthetic",
+      "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+    },
+    {
+      "id": "sct11-wait",
+      "kind": "main",
+      "timingPolicy": "delayed-tool-use",
+      "source": "synthetic",
+      "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行。延迟 8 秒才回 WaitSessions，让子会话终态与 Host 冲刷先落地，父会话随后拿到终态快照，据此验证去重。"
+    },
+    {
+      "id": "sct11-wait-returned",
+      "kind": "main",
+      "timingPolicy": "fast-text",
+      "source": "synthetic",
+      "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行，子会话 ID 与标题取自真实 tool_result。"
+    },
+    {
+      "id": "sct11-target",
+      "kind": "main",
+      "timingPolicy": "controlled-stream",
+      "source": "synthetic",
+      "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行。显式流闸门固定子会话结束时刻，使父会话的等待与 Host 冲刷落在同一窗口。"
+    },
+    {
+      "id": "sct11-report-received",
+      "kind": "main",
+      "timingPolicy": "fast-text",
+      "source": "synthetic",
+      "syntheticReason": "受控模型只选择工具与响应文本；真实 Electron/Host/Agent 执行。修复后本条不应被命中；命中即说明重复回报仍会投递。"
+    }
+  ]
+}

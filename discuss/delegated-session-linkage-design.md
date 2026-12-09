@@ -160,7 +160,7 @@ sequenceDiagram
 
 三个关键设计点：
 
-- **去重没有竞态窗口。** 子会话终态那一帧会同时到达 `WaitSessions` 的订阅和回报的订阅，先后顺序不可控。所以投递一律推迟到派发会话回合结束之后，届时再看该操作是否已被 wait 观察到。标记点在 `index.ts:279-288` 的 `observations.open`，给等待用的状态流包一层即可。
+- **去重的读取时机决定有没有竞态窗口。** 子会话终态那一帧会同时到达 `WaitSessions` 的订阅和回报的订阅，先后顺序不可控。所以投递一律推迟到派发会话回合结束之后，届时再看该操作是否已被 wait 观察到。标记点在 `index.ts:279-288` 的 `observations.open`，给等待用的状态流包一层即可。**关键是这个「再看」必须发生在等待之后**：冲刷启动时 wait 未必已经观察到终态（终态可能还没到，或 wait 的订阅还没建立），此时读到的集合是空的；等待期间 wait 的打标会写进当时那个集合，冲刷若提前取值就看不到它。CLI 侧确认了这一点——conversation topic 的帧按订阅者各自独立定时器投递，跨订阅者没有顺序保证，去重不能依赖帧到达顺序，只能依赖读取时机。（2026-12-09 的试用与修复记录见文末）
 - **投递复用 `sendToSession`，不走模型工具。** Host 以客户端类调用方构造上下文：`clientId` 为 `delegation-report`，`inputSource` 为 `{ kind: "session", sessionId: 子会话 }`，然后调用 facade 的 `sendToSession`，目标是派发会话。授权范围、输出复验、CommandInbox 幂等全部沿用，不需要审批。命令 ID 由「子会话 ID + 操作 commandId」确定性派生，重试命中 `duplicate`。
 - **回报本身不登记新的观察。** 它不是模型派发的操作，所以不会自我循环。
 
@@ -381,5 +381,6 @@ Host 侧按职责拆成 `delegation.ts` 加 `delegation/` 四个文件：登记�
   1. 解除 `ConversationTurnGroup.tsx` 中 `delegatedSessionCards` 的 `unit.isRunning` 门，并把 `sct10-create-returned` 与 `sct10-target` 升级为 `controlled-stream` 受控流闸门（第五轮 `desktop-e2e-20261208124441113-p8833-730ccff5e3c5ea91` 1/1 通过，13.5 s）；
   2. 会话类调用方省略 `model` 时优先继承派发会话当前模型与思考档位（第七轮 `desktop-e2e-20261208133051970-p57739-5804484eaf1f9183` 1/1 通过，9.6 s）：父会话切到非默认 `e2e-upstream-alt/deepseek-v4-pro$high` 后省略 `model` 派发，子会话完整继承 `e2e-upstream-alt/deepseek-v4-pro$high`，同时验证父会话运行态（`canStop === true`）下气泡立即可见且呈 `running`、点击跳转、结束后自动切回 `idle` 与带来源完成回报。复跑 SCT09（`desktop-e2e-20261208133259777-p61852-a11f6a00190cd8ce`）1/1 通过（27.6 s），显式 `model` 与 `$<level>` 零回归。
 - **合并回报按会话分组（2026-12-09）**：试用里出现过「你派发的 2 个会话已结束」，列出的却是同一个会话 ID——同一子会话的首轮与续发轮各占了一项。现在一个子会话只占一项，多个任务时逐个列状态，标题句里的数量是去重后的会话数；每个已完成任务的节选各自保留。纯函数单测 120 条通过（新增两条），SCT10 复跑记录见[会话覆盖矩阵](../docs/testing/conversation-session-e2e-coverage-matrix.md)。
+- **已修复的缺陷：去重有竞态**（2026-12-09，同一次试用的日志）。第 4.3 节原先写的「去重没有竞态窗口」不成立：冲刷在等派发会话空闲**之前**取走了「已被 wait 看到」的集合，那时它还不存在，冲刷拿的是一个临时空集；等待期间 wait 的打标写进了另一个新建的集合，冲刷看不到。所以派发会话已经用 `WaitSessions` 等到结果的那一轮仍被合进了回报——上面那条多出来的项就是这么来的。修法是把取集合推迟到等待之后（与 `pending` 一样改成回调），`app-control/CONTRACT.md` 与规格 0.16 的对应表述随修复一并更正。新增 pending 用例 SCT11（`app-control-delegated-session-wait-dedup.test.ts`）确定性覆盖这个窗口：父会话的等待工具调用被上游延迟 8 秒，子会话先跑完，于是「冲刷先启动、wait 后打标」的顺序固定下来。红证据 `desktop-e2e-20261209074030168`（把两个文件换回修复前写法后，父会话收到重复的【子会话回报】），绿证据 `desktop-e2e-20261209074343758`（修复后 1/1 通过）；SCT10 复跑 `desktop-e2e-20261209074636984` 通过，正常回报路径不受影响。详细记录见[会话覆盖矩阵](../docs/testing/conversation-session-e2e-coverage-matrix.md)。
 - **回报正文**：`@zcode/session-control` 的纯判定与正文构造有 13 条单测覆盖（终态判定、忙碌判定、去重裁决、请求身份、退避上限、节选截断、正文构造）；CLI 工具面的 `reportBack` 有 3 条回归测试。
 - **仍未验证**：父会话回合中途被打断时气泡是否出现；owner 重启后观察流失效与重订阅的真实行为；`readSessionMessages` 的 `backward` 在刚结束回合的会话上的可用性；后台会话待处理通知的点击直达；远端 Source Server、Windows/Linux 与手机实机。

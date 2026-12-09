@@ -36,12 +36,15 @@ export interface DelegationDeliveryDependencies {
 
 export interface DelegationDelivery {
   /**
-   * 取一批待投递的登记。pending 在等派发会话空闲**之后**才调用：等待期间可能又有终态到达。
+   * 取一批待投递的登记。pending 与 observedKeys 都在等派发会话空闲**之后**才求值：
+   * 等待期间可能又有终态到达，也可能又有 wait 观察到终态——后者是去重的事实来源，
+   * 提前求值拿到的是空集合，等到的结果会被重复回报一次。
    * 没有待回报的登记时不等，直接返回空批。
    */
   collectBatch(input: {
     pending: () => DelegationEntry[];
-    observedKeys: ReadonlySet<string>;
+    /** 已投递会话通过 WaitSessions 看到终态的操作身份键。 */
+    observedKeys: () => ReadonlySet<string>;
   }): Promise<DelegationBatch>;
   /** 投递一批；不修改登记表，由调用方在返回后把这批移出。 */
   deliverBatch(batch: readonly DelegationEntry[]): Promise<void>;
@@ -93,12 +96,13 @@ export function createDelegationDelivery(deps: DelegationDeliveryDependencies): 
       if (before.length === 0) return { reports: [], seenByWait: [] };
       // 投递一律推迟到派发会话当前回合结束之后：它若正守着 WaitSessions，终态那一帧可能还在路上。
       await waitForDispatcherIdle(deps, before[0]!.dispatcher);
-      // 等待期间可能又有终态到达，所以等完再取。裁决按操作身份做，再按对象身份映射回登记。
+      // 等待期间可能又有终态到达，也可能 wait 刚观察到某个操作的终态；所以等完再取。
+      // 裁决按操作身份做，再按对象身份映射回登记。
       const waiting = pending();
       const unobserved = new Set(
         selectDelegationReports(
           waiting.map((entry) => entry.target),
-          observedKeys,
+          observedKeys(),
         ),
       );
       return {
