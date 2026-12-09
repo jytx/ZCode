@@ -112,11 +112,44 @@ export async function resolveLocalSessionDbPath(): Promise<string | null> {
   return join(homePath, DEFAULT_SESSION_DB_RELATIVE_PATH);
 }
 
-/** 将多行文本压成单行并按字符上限截断。 */
+/**
+ * 将多行文本压成单行并按字符上限截断。
+ *
+ * 截断点不能落在行内 Markdown 标记中间：`**加粗**` 被切成 `**加粗` 后，
+ * 下游渲染会把它当成普通文本，标记符号反而漏到界面上。这里按标记边界回退，
+ * 保证截断后的文本里没有未闭合的行内标记。
+ */
 function normalizePreviewText(raw: string): string {
   const collapsed = raw.replace(/\s+/gu, " ").trim();
   if (collapsed.length <= SUMMARY_MAX_CHARS) return collapsed;
-  return `${collapsed.slice(0, SUMMARY_MAX_CHARS - 1)}…`;
+  const cut = trimDanglingInlineMarkers(collapsed.slice(0, SUMMARY_MAX_CHARS));
+  return `${cut.trimEnd()}…`;
+}
+
+/**
+ * 参与配对检查的行内标记。
+ *
+ * 只收 `**`、`~~`、`` ` ``：单个 `*` 与 `_` 会出现在 `a*b`、`snake_case` 这类
+ * 标识符里，按奇偶数判定会误删正常字符，代价大于收益。
+ */
+const INLINE_MARKERS = ["**", "~~", "`"] as const;
+
+/**
+ * 删掉尾部未配对的行内标记符（只删标记本身，标记里的正文保留）。
+ *
+ * 标记出现奇数次时，最后一次是开标记、闭标记已被截掉。删掉这个开标记，
+ * 剩下的正文按普通文本渲染，界面上不会出现孤立的 `**` 或反引号。
+ */
+function trimDanglingInlineMarkers(text: string): string {
+  let result = text;
+  for (const marker of INLINE_MARKERS) {
+    const count = result.split(marker).length - 1;
+    if (count % 2 === 0) continue;
+    const lastIndex = result.lastIndexOf(marker);
+    if (lastIndex < 0) continue;
+    result = result.slice(0, lastIndex) + result.slice(lastIndex + marker.length);
+  }
+  return result;
 }
 
 /** 从 userselect JSON 代码块中提取第一条有意义的划词/评论摘要。 */

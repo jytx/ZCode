@@ -1,7 +1,10 @@
 // 辅助对话历史视图模型与文案（纯函数模块，无 IO 与副作用）。
 
+import { parseInlineMarkdown, segmentsToPlainText } from "./markdown.mjs";
+
 /**
  * @typedef {{ workspacePath: string, workspaceIdentity?: string }} WorkspaceRef
+ * @typedef {import("./markdown.mjs").InlineSegment} InlineSegment
  * @typedef {{
  *   childSessionId: string,
  *   parentSessionId: string,
@@ -19,7 +22,9 @@
  *   parentTitle: string,
  *   workspaceLabel: string,
  *   title: string,
+ *   titleSegments: InlineSegment[],
  *   preview: string,
+ *   previewSegments: InlineSegment[],
  *   visibleMessageCount: number,
  *   timeText: string,
  *   updatedAt: number,
@@ -177,7 +182,11 @@ export function buildSideChatViewModel(input) {
       parentTitle: raw.parentTitle || raw.parentSessionId,
       workspaceLabel: extractWorkspaceLabel(raw.workspace.workspacePath),
       title,
+      // 标题与预览都按行内 Markdown 渲染：助手的回答里常带加粗与行内代码，
+      // 直接显示原文会让界面出现 ** 与反引号。片段在扩展进程算好，页面只映射成 DOM。
+      titleSegments: parseInlineMarkdown(title),
       preview,
+      previewSegments: preview ? parseInlineMarkdown(preview) : [],
       visibleMessageCount: raw.visibleMessageCount,
       timeText: formatRelativeTime(raw.updatedAt, input.nowMs, strings),
       updatedAt: raw.updatedAt,
@@ -200,3 +209,10 @@ export function buildSideChatViewModel(input) {
     },
   };
 }
+
+/**
+ * 把片段还原成纯文本（搜索过滤用；搜索要匹配正文，不该被标记符影响）。
+ * @param {readonly InlineSegment[]} segments
+ * @returns {string}
+ */
+export { segmentsToPlainText };

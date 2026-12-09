@@ -1,13 +1,19 @@
 // 辅助对话历史扩展的视图工具实现（打开原生辅助对话、刷新与请求授权）。
 
 /**
+ * 宿主抛出的扩展错误形状：带 code 与 message。
+ * @typedef {{ code?: unknown, message?: unknown }} HostErrorLike
+ */
+
+/**
  * 从未知异常中提取扩展标准错误码。
  * @param {unknown} error
  * @returns {string}
  */
 export function readErrorCode(error) {
-  if (error && typeof error === "object" && typeof error.code === "string" && error.code) {
-    return error.code;
+  if (error && typeof error === "object") {
+    const { code } = /** @type {HostErrorLike} */ (error);
+    if (typeof code === "string" && code) return code;
   }
   return "internal";
 }
@@ -19,8 +25,9 @@ export function readErrorCode(error) {
  */
 export function readErrorMessage(error) {
   if (error instanceof Error && error.message) return error.message;
-  if (error && typeof error === "object" && typeof error.message === "string" && error.message) {
-    return error.message;
+  if (error && typeof error === "object") {
+    const { message } = /** @type {HostErrorLike} */ (error);
+    if (typeof message === "string" && message) return message;
   }
   return String(error);
 }

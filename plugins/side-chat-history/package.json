@@ -2,9 +2,10 @@
   "name": "side-chat-history",
   "version": "0.1.0",
   "private": true,
-  "type": "module",
   "description": "ZCode 辅助对话历史扩展插件",
+  "type": "module",
   "scripts": {
-    "test": "node --test test/extension.test.mjs"
+    "build": "node scripts/build-panel.mjs",
+    "test": "node scripts/smoke-test.sh"
   }
 }

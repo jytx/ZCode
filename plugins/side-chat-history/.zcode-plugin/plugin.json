@@ -7,12 +7,8 @@
       "zcode": "^1.5.0"
     },
     "main": "./extension/index.mjs",
-    "activationEvents": [
-      "onAvailable"
-    ],
-    "grants": [
-      "sessions.write"
-    ],
+    "activationEvents": ["onAvailable"],
+    "grants": ["sessions.write"],
     "protocols": {
       "sessions": 1
     },

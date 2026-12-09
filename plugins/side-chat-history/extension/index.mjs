@@ -10,7 +10,7 @@ const DEFAULT_FETCH_LIMIT = 200;
 
 /**
  * 从 workbench 会话列表里挑出当前焦点的正式主会话（草稿返回 null）。
- * @param {readonly Array<{ sessionId: string, isDraft: boolean, focused: boolean }>} sessions
+ * @param {ReadonlyArray<{ sessionId: string, isDraft: boolean, focused: boolean }>} sessions
  * @returns {string | null}
  */
 function pickFocusedSessionId(sessions) {
@@ -93,25 +93,35 @@ export async function activate(ctx) {
   }
 
   disposables.push(
-    ctx.env.onDidChange((nextEnv) => {
-      if (typeof nextEnv?.locale === "string" && nextEnv.locale && nextEnv.locale !== locale) {
-        locale = nextEnv.locale;
-        notifyViews();
-      }
-    }),
+    ctx.env.onDidChange(
+      /**
+       * @param {{ locale?: string }} nextEnv
+       */
+      (nextEnv) => {
+        if (typeof nextEnv?.locale === "string" && nextEnv.locale && nextEnv.locale !== locale) {
+          locale = nextEnv.locale;
+          notifyViews();
+        }
+      },
+    ),
   );
 
   disposables.push(
-    ctx.workbench.onDidChange((event) => {
-      const nextFocused = pickFocusedSessionId(event?.sessions ?? []);
-      const changed = nextFocused !== focusedSessionId;
-      focusedSessionId = nextFocused;
-      if (changed && views.size > 0) {
-        void reload({});
-      } else if (changed) {
-        notifyViews();
-      }
-    }),
+    ctx.workbench.onDidChange(
+      /**
+       * @param {{ sessions?: Array<{ sessionId: string, isDraft: boolean, focused: boolean }> }} event
+       */
+      (event) => {
+        const nextFocused = pickFocusedSessionId(event?.sessions ?? []);
+        const changed = nextFocused !== focusedSessionId;
+        focusedSessionId = nextFocused;
+        if (changed && views.size > 0) {
+          void reload({});
+        } else if (changed) {
+          notifyViews();
+        }
+      },
+    ),
   );
 
   const tools = createSideChatTools({ ctx, reload });
@@ -119,6 +129,9 @@ export async function activate(ctx) {
   disposables.push(
     ctx.views.register(VIEW_ID, {
       entry: "./ui/index.html",
+      /**
+       * @param {{ notify(uri: string): void, onDidClose(listener: () => void): { dispose(): void } }} view
+       */
       onDidOpen(view) {
         views.add(view);
         view.onDidClose(() => {

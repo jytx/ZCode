@@ -1753,7 +1753,7 @@ streaming/tool ─pendingApproval─► approval［允许 / 拒绝 / 去确认�
 规则与边界：
 
 - **唯一事实源**：本地 `~/.zcode/cli/db/db.sqlite`（只读查询，不修改表结构，不唤醒休眠中的 CLI 进程）。
-- **`sessions.listSelectionSideChats`**：只返回未软删、未处于 `session_purge` 且其父会话也未删除的 `selection_side_chat` 记录，按 `updatedAt` 降序。批量读取非 `model-only` / 非 `uiVisibility=hidden` 的可见消息，计算 `visibleMessageCount`、`firstQuestion`（剥离 `# userselect:` 结构块，仅划词时取首条选区文本）与 `lastMessagePreview`；`includeEmpty` 缺省为 `false`，过滤尚未发送过可见消息的空辅助对话。
+- **`sessions.listSelectionSideChats`**：只返回未软删、未处于 `session_purge` 且其父会话也未删除的 `selection_side_chat` 记录，按 `updatedAt` 降序。批量读取非 `model-only` / 非 `uiVisibility=hidden` 的可见消息，计算 `visibleMessageCount`、`firstQuestion`（剥离 `# userselect:` 结构块，仅划词时取首条选区文本）与 `lastMessagePreview`；`includeEmpty` 缺省为 `false`，过滤尚未发送过可见消息的空辅助对话。摘要截断不落在行内 Markdown 标记中间（`**`、`~~`、反引号），避免扩展渲染时出现孤立的标记符。
 - **`workbench.openSelectionSideChat`**：Window Host 先从本地 SQLite 核验 `childSessionId` 确实是未删除的 `selection_side_chat` 且 `parent_id === parentSessionId`（且父会话未删除），并由 Window Host 权威补全 `workspacePath` 与 `workspaceIdentity`（不接受插件手拼路径），再经 `IExtensionViewsService`（`onDynamicSelectionSideChatRequests` / `ackSelectionSideChatRequest`，守住 12 个公开方法门禁）交给 Renderer。
 - **Renderer 执行与无竞态同步**：若当前窗口正激活目标工作区与 `parentSessionId`，直接退出设置等非对话主视图并调用 `handleOpenSelectionSideChat` 展开右侧栏并激活原生 `selection-side-chat` 标签页；若处于跨会话/跨工作区切换过渡窗口（例如插件先调 `sessions.openSession` 切父会话），Renderer 直接写入目标 `workspaceKey` 的 `taskSidePaneMemory` 并将该父会话的侧栏折叠偏好设为展开，目标作用域就绪时自然还原，不依赖超时重试。挂载 `<SelectionSideChatPane>` 后由 CLI V4 自动冷恢复历史轮次并支持继续对话。
 

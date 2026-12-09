@@ -18,6 +18,10 @@
     "plugins/task-board/ui/board.template.html",
     "plugins/task-board/ui/settings.template.html",
     "plugins/task-board/ui/board.html",
-    "plugins/task-board/ui/settings.html"
+    "plugins/task-board/ui/settings.html",
+    "plugins/recent-tasks/ui/panel.template.html",
+    "plugins/recent-tasks/ui/index.html",
+    "plugins/side-chat-history/ui/panel.template.html",
+    "plugins/side-chat-history/ui/index.html"
   ]
 }

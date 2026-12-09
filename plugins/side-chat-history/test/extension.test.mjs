@@ -1,8 +1,12 @@
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+// 辅助对话历史扩展的运行时逻辑验证：用 mock 的扩展上下文跑通
+// 「列出 → 切换范围 → 打开 → 授权」链路。
+//
+// 断言用 vitest：仓库的工程门禁（scripts/engineering-test-files.json）跑的就是它，
+// 与 subtask-panel、task-board 等插件保持同一套写法。
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { describe, expect, it } from "vitest";
 import { activate } from "../extension/index.mjs";
 import {
   buildSideChatViewModel,
@@ -105,11 +109,11 @@ describe("side-chat-history 插件清单与视图模型", () => {
   it("plugin.json 声明 ^1.5.0、sessions.write 以及双入口插槽", async () => {
     const raw = await readFile(join(PLUGIN_ROOT, ".zcode-plugin", "plugin.json"), "utf8");
     const manifest = JSON.parse(raw);
-    assert.equal(manifest.name, "side-chat-history");
-    assert.equal(manifest.extension.engines.zcode, "^1.5.0");
-    assert.deepEqual(manifest.extension.grants, ["sessions.write"]);
-    assert.equal(manifest.slots["nav.primary"][0].target.view, "side-chat-history");
-    assert.equal(manifest.slots["sidePane.launcher"][0].target.view, "side-chat-history");
+    expect(manifest.name).toBe("side-chat-history");
+    expect(manifest.extension.engines.zcode).toBe("^1.5.0");
+    expect(manifest.extension.grants).toEqual(["sessions.write"]);
+    expect(manifest.slots["nav.primary"][0].target.view).toBe("side-chat-history");
+    expect(manifest.slots["sidePane.launcher"][0].target.view).toBe("side-chat-history");
   });
 
   it("viewModel 正确统计当前对话与全部对话数量，并回退空问题占位文案", () => {
@@ -145,15 +149,15 @@ describe("side-chat-history 插件清单与视图模型", () => {
         },
       ],
     });
-    assert.equal(model.counts.total, 2);
-    assert.equal(model.counts.current, 1);
-    assert.equal(model.items[0].isCurrentParent, true);
-    assert.equal(model.items[0].workspaceLabel, "project-a");
-    assert.equal(model.items[0].timeText, "2 分钟前");
-    assert.equal(model.items[1].isCurrentParent, false);
-    assert.equal(model.items[1].title, "未发送消息的辅助对话");
-    assert.equal(extractWorkspaceLabel("/a/b/c/"), "c");
-    assert.equal(formatRelativeTime(now - 30_000, now, model.strings), "刚刚");
+    expect(model.counts.total).toBe(2);
+    expect(model.counts.current).toBe(1);
+    expect(model.items[0].isCurrentParent).toBe(true);
+    expect(model.items[0].workspaceLabel).toBe("project-a");
+    expect(model.items[0].timeText).toBe("2 分钟前");
+    expect(model.items[1].isCurrentParent).toBe(false);
+    expect(model.items[1].title).toBe("未发送消息的辅助对话");
+    expect(extractWorkspaceLabel("/a/b/c/")).toBe("c");
+    expect(formatRelativeTime(now - 30_000, now, model.strings)).toBe("刚刚");
   });
 });
 
@@ -175,7 +179,7 @@ describe("side-chat-history 扩展交互与重开编排", () => {
     });
     await activate(ctx);
     const viewDef = registeredViews.get("side-chat-history");
-    assert.ok(viewDef);
+    expect(viewDef).toBeTruthy();
 
     const notified = [];
     viewDef.onDidOpen({
@@ -185,17 +189,17 @@ describe("side-chat-history 扩展交互与重开编排", () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 10));
 
-    assert.equal(calls.listSelectionSideChats.length, 1);
-    assert.deepEqual(calls.listSelectionSideChats[0], { includeEmpty: false, limit: 200 });
-    assert.equal(notified[0], "ui://side-chat-history/state");
+    expect(calls.listSelectionSideChats.length).toBe(1);
+    expect(calls.listSelectionSideChats[0]).toEqual({ includeEmpty: false, limit: 200 });
+    expect(notified[0]).toBe("ui://side-chat-history/state");
 
     const openResult = await viewDef.tools.openSideChat.run({
       parentSessionId: "parent_1",
       childSessionId: "child_1",
     });
-    assert.deepEqual(openResult, { ok: true });
-    assert.equal(calls.openSession.length, 0);
-    assert.deepEqual(calls.openSelectionSideChat, [
+    expect(openResult).toEqual({ ok: true });
+    expect(calls.openSession.length).toBe(0);
+    expect(calls.openSelectionSideChat).toEqual([
       { parentSessionId: "parent_1", childSessionId: "child_1" },
     ]);
   });
@@ -218,9 +222,9 @@ describe("side-chat-history 扩展交互与重开编排", () => {
       parentSessionId: "parent_other",
       childSessionId: "child_9",
     });
-    assert.deepEqual(openResult, { ok: true });
-    assert.deepEqual(calls.openSession, [{ sessionId: "parent_other" }]);
-    assert.deepEqual(order, ["parent:parent_other", "side:parent_other:child_9"]);
+    expect(openResult).toEqual({ ok: true });
+    expect(calls.openSession).toEqual([{ sessionId: "parent_other" }]);
+    expect(order).toEqual(["parent:parent_other", "side:parent_other:child_9"]);
   });
 
   it("未授权读取失败时返回 errorCode=not-granted，requestGrant 后自动重新加载", async () => {
@@ -245,17 +249,17 @@ describe("side-chat-history 扩展交互与重开编排", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     const stateBefore = JSON.parse(viewDef.resources["ui://side-chat-history/state"].read());
-    assert.equal(stateBefore.phase, "error");
-    assert.equal(stateBefore.errorCode, "not-granted");
+    expect(stateBefore.phase).toBe("error");
+    expect(stateBefore.errorCode).toBe("not-granted");
 
     granted = true;
     const grantResult = await viewDef.tools.requestGrant.run({});
-    assert.equal(grantResult.ok, true);
-    assert.equal(calls.grantRequests, 1);
+    expect(grantResult.ok).toBe(true);
+    expect(calls.grantRequests).toBe(1);
 
     const stateAfter = JSON.parse(viewDef.resources["ui://side-chat-history/state"].read());
-    assert.equal(stateAfter.phase, "ready");
-    assert.equal(stateAfter.errorCode, null);
+    expect(stateAfter.phase).toBe("ready");
+    expect(stateAfter.errorCode).toBe(null);
   });
 
   it("主会话切换时自动重新拉取并通知打开中的视图", async () => {
@@ -281,7 +285,7 @@ describe("side-chat-history 扩展交互与重开编排", () => {
     ]);
     await new Promise((resolve) => setTimeout(resolve, 10));
 
-    assert.equal(calls.listSelectionSideChats.length, countBefore + 1);
-    assert.ok(notified.length >= 2);
+    expect(calls.listSelectionSideChats.length).toBe(countBefore + 1);
+    expect(notified.length).toBeGreaterThanOrEqual(2);
   });
 });
