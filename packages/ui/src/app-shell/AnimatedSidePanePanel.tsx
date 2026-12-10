@@ -89,6 +89,7 @@ import { resolveSidePaneTabsOverflow } from "@/app-shell/sidePaneLayout.js";
 import {
   resolveAnimatedSidePanePanelLayout,
   resolveOpenTabLauncherItemIds,
+  LAUNCHER_EXCLUDED_PLUGIN_IDS,
   SITES_PLUGIN_ID,
   shouldOfferSelectionSideConversation,
   shouldRenderPreviewPaneHeavyContent,
@@ -908,6 +909,7 @@ export function AnimatedSidePanePanel({
                       remoteSessionId={pluginUiTarget.remoteSessionId ?? undefined}
                       sessionId={pluginUiTarget.sessionId}
                       paneId={pluginUiTarget.paneId}
+                      excludedPluginIds={LAUNCHER_EXCLUDED_PLUGIN_IDS}
                       onOpenPluginUi={onOpenPluginUi}
                     />
                   ) : null}

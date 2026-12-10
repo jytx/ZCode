@@ -2374,7 +2374,7 @@ const ptBR: Record<string, string> = {
   "sidePane.launcher.browser": "Navegue em sites e visualize apps.",
   "sidePane.launcher.developer-tools": "Inspecione e depure o app.",
   "sidePane.launcher.viewAllPlugins": "Ver todos os plugins",
-  "sidePane.launcher.empty": "Ainda não há plugins de app recomendados",
+  "sidePane.launcher.empty": "Ainda não há plugins de app instalados",
   "sidePane.openFile": "Abrir arquivo",
   "sidePane.openFileDescription": "Abra um arquivo do espaço de trabalho atual no painel lateral.",
   "sidePane.openFilePlaceholder": "Pesquisar arquivos no espaço de trabalho atual...",

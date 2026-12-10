@@ -2343,7 +2343,7 @@ const idID: Record<string, string> = {
   "sidePane.launcher.browser": "Jelajahi situs web dan lihat pratinjau aplikasi.",
   "sidePane.launcher.developer-tools": "Periksa dan debug aplikasi.",
   "sidePane.launcher.viewAllPlugins": "Lihat semua plugin",
-  "sidePane.launcher.empty": "Belum ada plugin aplikasi yang direkomendasikan",
+  "sidePane.launcher.empty": "Belum ada plugin aplikasi yang terpasang",
   "sidePane.openFile": "Buka file",
   "sidePane.openFileDescription": "Buka file dari workspace saat ini di panel samping.",
   "sidePane.openFilePlaceholder": "Cari file di workspace saat ini...",

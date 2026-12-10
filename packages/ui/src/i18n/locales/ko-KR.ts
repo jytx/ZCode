@@ -1853,7 +1853,7 @@ const koKR: Record<string, string> = {
   "sidePane.launcher.browser": "웹사이트를 탐색하고 앱을 미리 봅니다.",
   "sidePane.launcher.developer-tools": "앱을 검사하고 디버그합니다.",
   "sidePane.launcher.viewAllPlugins": "모든 플러그인 보기",
-  "sidePane.launcher.empty": "아직 추천 앱 플러그인이 없습니다",
+  "sidePane.launcher.empty": "아직 설치된 앱 플러그인이 없습니다",
   "sidePane.openFile": "파일 열기",
   "sidePane.openFileDescription": "현재 워크스페이스의 파일을 사이드 패널에서 엽니다.",
   "sidePane.openFilePlaceholder": "현재 워크스페이스에서 파일 검색...",

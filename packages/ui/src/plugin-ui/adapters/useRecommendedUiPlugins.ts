@@ -1,35 +1,90 @@
 import { withPluginTelemetry } from "@zcode/services";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useServices } from "@/hooks/useServices.js";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useScopedPluginManagementStore } from "@/store/pluginManagementStore.js";
 import {
   buildStoreItems,
   isItemBusy,
+  resolveItemDisplayName,
   type StorePluginItem,
 } from "@/settings/pluginStoreListing.js";
-import { useUiPluginRecommendations } from "@/plugin-ui/adapters/useUiPluginRecommendations.js";
-import { invalidateDeferredDraftSessionForSkillChange } from "@/lib/zcodeDraftSkillInvalidation.js";
-import { refreshSharedSkillStoreForWorkspace } from "@/lib/skillStoreRefresh.js";
 import { logger } from "@/logger.js";
 
-/** 推荐曝光读取完整市场目录；安装和启用继续由现有管理 store 与 CLI 负责。 */
+/** 启动页「应用插件」区的一个入口：已安装插件的一个 UI 面板。 */
+interface LauncherUiPluginEntry {
+  pluginId: string;
+  surfaceId: string;
+  item: StorePluginItem;
+}
+
+/**
+ * 启动页排序：用户安装与本地声明的插件在前，内置插件随后。
+ * 用户组按安装时间倒序（ISO 串的字典序即时间序，缺安装时间的沉底），其余按本地化名称。
+ */
+function sortLauncherUiPlugins(
+  items: readonly StorePluginItem[],
+  locale: string,
+): StorePluginItem[] {
+  const isBuiltin = (item: StorePluginItem): boolean => item.info?.source === "official";
+  const compareByName = (left: StorePluginItem, right: StorePluginItem): number =>
+    resolveItemDisplayName(left, locale).localeCompare(
+      resolveItemDisplayName(right, locale),
+      locale,
+    );
+  return items.toSorted((left, right) => {
+    const group = Number(isBuiltin(left)) - Number(isBuiltin(right));
+    if (group !== 0) return group;
+    if (isBuiltin(left)) return compareByName(left, right);
+    const installedAt = (right.installedMeta?.installedAt ?? "").localeCompare(
+      left.installedMeta?.installedAt ?? "",
+    );
+    return installedAt !== 0 ? installedAt : compareByName(left, right);
+  });
+}
+
+/**
+ * 只把已安装且带 UI 面板的插件展开成启动页入口，同一插件的面板相邻。
+ * 暂停（当前项目未启用）仍算已安装；缺包与已卸载的内置插件由 installed 排除。
+ * 启动页已有内置入口的插件（如「部署」）由调用方传入排除，避免同一面板出现两次。
+ */
+function buildLauncherUiPlugins(
+  items: readonly StorePluginItem[],
+  excludedPluginIds: readonly string[],
+  locale: string,
+): LauncherUiPluginEntry[] {
+  const excluded = new Set(excludedPluginIds);
+  const listed = items.filter(
+    (item) => item.installed && (item.info?.uiSurfaces?.length ?? 0) > 0 && !excluded.has(item.id),
+  );
+  return sortLauncherUiPlugins(listed, locale).flatMap((item) =>
+    (item.info?.uiSurfaces ?? []).map((surface) => ({
+      pluginId: item.id,
+      surfaceId: surface.id,
+      item,
+    })),
+  );
+}
+
+/**
+ * 启动页「应用插件」区的展示投影：只列已安装且带面板的插件。
+ * 上游按服务端推荐名单曝光未安装插件；自建版不再读取该名单（2026-12-10 修订，
+ * 规则见 docs/plugins/plugin-market-interactions-scope.md），发现与安装走「查看所有插件」。
+ * 启用继续由现有管理 store 与 CLI 负责，本 hook 不保存安装或启用状态。
+ */
 export function useRecommendedUiPlugins(target: {
   workspacePath: string;
   workspaceIdentity?: string;
   sessionId: string | null;
   paneId?: string;
   remoteSessionId?: string | null;
+  /** 启动页已有内置入口的插件，不在应用插件区重复列出。 */
+  excludedPluginIds: readonly string[];
 }) {
-  const {
-    pluginManagementService: service,
-    skillsService,
-    pluginUiBridgeService: bridge,
-  } = useServices();
+  const { pluginManagementService: service, pluginUiBridgeService: bridge } = useServices();
+  const { locale } = useZCodeIntl();
   const store = useScopedPluginManagementStore(service);
   const state = store();
-  const { recommendations, loading: configLoading } = useUiPluginRecommendations(
-    target.sessionId !== null,
-  );
   const key = JSON.stringify([
     target.workspacePath,
     target.workspaceIdentity,
@@ -67,53 +122,30 @@ export function useRecommendedUiPlugins(target: {
     };
   }, [context, service, store, target.workspaceIdentity, target.workspacePath, target.sessionId]);
   const items = ready === context ? buildStoreItems(state) : [];
-  const entries = recommendations.flatMap((entry, index) => {
-    const item = items.find((candidate) => candidate.id === entry.pluginId);
-    if (
-      !item ||
-      recommendations.findIndex(
-        (candidate) =>
-          candidate.pluginId === entry.pluginId && candidate.surfaceId === entry.surfaceId,
-      ) !== index
-    )
-      return [];
-    return [{ ...entry, item }];
-  });
-  // 已安装插件优先展示；稳定排序保留各组原有的推荐顺序，暂停的插件仍算已安装。
-  entries.sort((a, b) => Number(b.item.installed) - Number(a.item.installed));
+  const entries = buildLauncherUiPlugins(items, target.excludedPluginIds, locale);
   const isCurrent = () => current.current === context;
   const prepare = async (item: StorePluginItem) => {
     // 读取 store 的即时状态，同插件重复点击被拦截，其他插件不受影响。
     if (!isCurrent() || !service || isItemBusy(item, store.getState())) return;
     setFailure(undefined);
     try {
-      const management = store.getState();
       const operationService = withPluginTelemetry(service, {
         entry: "recommended_ui",
         client_kind: "desktop",
       });
-      const succeeded = !item.installed
-        ? item.restorable
-          ? await management.restoreBuiltin(item.id, operationService)
-          : await management.installPlugin(item.name, item.marketplace, operationService, "user")
-        : await management.setEnabled(item.id, true, operationService, "workspace");
+      const succeeded = await store
+        .getState()
+        .setEnabled(item.id, true, operationService, "workspace");
       if (!succeeded) {
         const message = store.getState().error;
         if (message && isCurrent()) setFailure({ context, message });
         return;
       }
-      if (!item.installed) {
-        await invalidateDeferredDraftSessionForSkillChange({
-          ...target,
-          reason: "settings-plugin-enabled",
-        });
-        await refreshSharedSkillStoreForWorkspace({ ...target, skillsService });
-      }
-      // 成功只刷新安装/启用态，不替用户打开面板；旧目标完成也不能打开新会话。
+      // 成功只刷新启用态，不替用户打开面板；旧目标完成也不能打开新会话。
     } catch (error) {
       if (isCurrent()) {
         const message = error instanceof Error ? error.message : String(error);
-        logger.warn("[plugin-ui] 推荐插件操作失败", { pluginId: item.id, message });
+        logger.warn("[plugin-ui] 启动页插件启用失败", { pluginId: item.id, message });
         setFailure({ context, message });
       }
     }
@@ -132,14 +164,14 @@ export function useRecommendedUiPlugins(target: {
       );
     } catch (error) {
       if (!isCurrent()) return undefined;
-      logger.warn("[plugin-ui] 推荐面板读取失败", { pluginId, message: String(error) });
+      logger.warn("[plugin-ui] 启动页面板读取失败", { pluginId, message: String(error) });
       return null;
     }
   };
   return {
     entries,
-    loading:
-      target.sessionId !== null && (configLoading || (Boolean(service) && ready !== context)),
+    // 条目只依赖完整市场目录；目录就绪前保持骨架，不提前显示空态。
+    loading: target.sessionId !== null && Boolean(service) && ready !== context,
     resolveSurface,
     prepare,
     isBusy: (item: StorePluginItem) => isItemBusy(item, state),

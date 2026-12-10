@@ -2186,7 +2186,7 @@ const zhCN: Record<string, string> = {
   "sidePane.launcher.browser": "浏览网页和预览应用。",
   "sidePane.launcher.developer-tools": "检查和调试应用。",
   "sidePane.launcher.viewAllPlugins": "查看所有插件",
-  "sidePane.launcher.empty": "暂无推荐的应用插件",
+  "sidePane.launcher.empty": "暂无已安装的应用插件",
   "sidePane.openFile": "打开文件",
   "sidePane.openFileDescription": "从当前 workspace 中选择文件并在侧边面板打开。",
   "sidePane.openFilePlaceholder": "搜索当前 workspace 文件...",

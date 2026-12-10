@@ -1912,7 +1912,7 @@ const jaJP: Record<string, string> = {
   "sidePane.launcher.browser": "Web サイトを閲覧し、アプリをプレビューします。",
   "sidePane.launcher.developer-tools": "アプリを検査・デバッグします。",
   "sidePane.launcher.viewAllPlugins": "すべてのプラグインを表示",
-  "sidePane.launcher.empty": "おすすめのアプリプラグインはまだありません",
+  "sidePane.launcher.empty": "インストール済みのアプリプラグインはまだありません",
   "sidePane.openFile": "ファイルを開く",
   "sidePane.openFileDescription": "現在のワークスペースのファイルをサイドパネルで開きます。",
   "sidePane.openFilePlaceholder": "現在のワークスペースのファイルを検索...",

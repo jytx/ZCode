@@ -3,6 +3,9 @@ export const MIN_PREVIEW_PANE_HEAVY_CONTENT_VISIBLE_INLINE_SIZE_PX = 96;
 /** 「打开标签页」里内置的 Sites 入口打开的官方插件（只有一个 surface）。 */
 export const SITES_PLUGIN_ID = "zcode-site@zcode-plugins-official";
 
+/** 「应用插件」区不重复列出的插件：面板已由启动页的内置入口承载。 */
+export const LAUNCHER_EXCLUDED_PLUGIN_IDS: readonly string[] = [SITES_PLUGIN_ID];
+
 export type OpenTabLauncherItemId =
   | "sites"
   | "selection-side-conversation"

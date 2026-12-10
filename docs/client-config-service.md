@@ -93,8 +93,8 @@ invariant-only：全部旧 client/configs 读取链路、插件生命周期、Ma
 ## UI 推荐字段
 
 `uiPluginRecommendations` 返回经过校验的 `{ pluginId, surfaceId }[]`；缺失或格式无效时返回空数组，
-不影响其它公开字段。推荐入口复用本服务，不增加请求缓存或轮询。配置和曝光规则见
-[插件市场规格](plugins/plugin-market-interactions-scope.md#side-pane-服务端推荐配置)。
+不影响其它公开字段。市场页「应用插件」分组排序复用本服务，不增加请求缓存或轮询；自建版启动页不读取该字段（2026-12-10）。配置规则见
+[插件市场规格](plugins/plugin-market-interactions-scope.md#服务端推荐配置仅市场页排序)。
 
 ## client/configs 可选登录请求头（2026-11-03）
 

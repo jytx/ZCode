@@ -2378,7 +2378,7 @@ const enUS: Record<string, string> = {
   "sidePane.launcher.browser": "Browse websites and preview apps.",
   "sidePane.launcher.developer-tools": "Inspect and debug the app.",
   "sidePane.launcher.viewAllPlugins": "View all plugins",
-  "sidePane.launcher.empty": "No recommended app plugins yet",
+  "sidePane.launcher.empty": "No installed app plugins yet",
   "sidePane.openFile": "Open file",
   "sidePane.openFileDescription": "Open a file from the current workspace in the side panel.",
   "sidePane.openFilePlaceholder": "Search files in the current workspace...",

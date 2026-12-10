@@ -2268,7 +2268,7 @@ const hiIN: Record<string, string> = {
   "sidePane.launcher.browser": "वेबसाइटें ब्राउज़ करें और ऐप का प्रीव्यू देखें।",
   "sidePane.launcher.developer-tools": "ऐप की जाँच करें और उसे डीबग करें।",
   "sidePane.launcher.viewAllPlugins": "सभी प्लगइन देखें",
-  "sidePane.launcher.empty": "अभी तक कोई ऐप प्लगइन सुझाया नहीं गया है",
+  "sidePane.launcher.empty": "अभी तक कोई इंस्टॉल किया गया ऐप प्लगइन नहीं है",
   "sidePane.openFile": "फ़ाइल खोलें",
   "sidePane.openFileDescription": "मौजूदा वर्कस्पेस की कोई फ़ाइल साइड पैनल में खोलें।",
   "sidePane.openFilePlaceholder": "मौजूदा वर्कस्पेस में फ़ाइलें खोजें...",

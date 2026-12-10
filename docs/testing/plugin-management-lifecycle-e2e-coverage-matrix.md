@@ -933,3 +933,16 @@ P3a 之后复跑（macOS）：PLM-EXT-2B、2C、P2B、P2C（replay）`desktop-e2
 CLI `plugins.test.ts` 验证默认关闭、显式启用/停用及对应技能根与 SessionStart hook 是否装载；与 `bundled-plugins-resilience.test.ts` 共 95 项通过。共享提示窗通过 1280px/390px × 中英文 × 深浅主题的 8 组浏览器布局验收；手机没有 IAB 入口，此处仅验证共享弹窗窄屏布局。
 
 未验证：Windows/Linux 桌面、真实远端断连/重连、查询在途时切换工作区、真正移除内置资源后的安装恢复。候选保持 pending，未做人工晋升或 CI 准入。
+
+## PLM-LAUNCHER-INSTALLED：启动页应用插件区只列已安装（2026-12-10）
+
+自建版行为修订，规则见 [插件市场规格](../plugins/plugin-market-interactions-scope.md) 的 2026-12-10 修订。先维护 `packages/ui/test/browser/manual-review/pending/side-pane-plugin-menu.test.mjs`，再改 `useRecommendedUiPlugins` 与 `PluginUiLauncherItems`。
+
+- 浏览器验收 SPT-E2E-007 重写后 20/20 通过（macOS，Node 24.18.0，Chrome stable），日志 `logs/test-side-pane-plugin-menu.log`。覆盖：只列已安装且带面板的条目、未安装目录条目不出现、整个流程不请求推荐配置、`zcode-site` 不与内置「部署」入口重复、暂停条目显示「启用」、启用写入 workspace 且成功不自动打开、同插件多个面板共用进度、失败后换插件重试时进度归属正确、目录未返回时保持骨架、无已安装条目时显示空态并保留市场入口、排序（用户安装在前且最近安装在前，本地声明与缺安装时间的沉底，内置随后按名称）、社区标签位置。启动页安装流程、并发安装与真实推荐配置用例随行为移除。
+- 门禁：`pnpm architecture:check --changed` 0 违规；`pnpm typecheck` 退出码 0；`pnpm lint` 0 错误且改动文件无诊断；按 [React Hooks 检查](react-hooks-lint.md) 对三个改动文件做显式纳入的专项扫描，0 条（探针文件可复现 1 条，扫描生效），结果 `logs/react-hooks-audit-side-pane-plugins.json`；`oxfmt --check` 通过。
+- 安装包：`bash scripts/build-desktop-preview.sh` 成功（4 分 35 秒），产物 `packages/desktop/dist/mac-arm64/ZCode Preview.app` 及 DMG、ZIP，`app.asar` 含本次改动。`bash scripts/run-desktop-preview.sh start`（隔离主目录）启动正常，可从欢迎页经「暂时跳过」进入主界面，未崩溃。
+- 真实数据前提：用安装包自带 CLI 在隔离主目录（真实安装记录的克隆副本）执行 `plugins list --json`，17 个内置插件 `source=official`、14 个已安装插件 `source=cache`（含 5 个 `zcode-local-dev`），与排序分组一致。该命令的 JSON 输出不含 `uiSurfaces`，面板取值未经它验证；未启用插件带面板的依据是 CLI 源码注释与真实界面（暂停条目显示的是面板标题）。
+
+未验证：新安装包在真实会话中的「应用插件」区渲染。隔离环境选项目需系统原生目录对话框，且无可用模型无法形成草稿会话，未绕过。Electron `plugin-management-ui-market.test.ts` 未重跑；它只等待区块与市场按钮出现，不受条目来源影响，属推断而非实测。Windows/Linux、真实手机远控、内置应用插件与面板的真实打开均未运行。
+
+测试断言调整：390px 视口原断言「启动页面板纵向完整落在窗口内」只在条目恰好不超一屏时成立，条目增多后面板高度随内容增长。行组件未改，属存量现象。现收窄为横向完整落在窗口内、不被裁切，纵向允许滚动。夹具下底部条目仍可滚动到达并点击；真实手机远控的滚动可达性未验证。

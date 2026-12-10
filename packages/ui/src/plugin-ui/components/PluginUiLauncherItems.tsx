@@ -26,6 +26,8 @@ export interface PluginUiLauncherItemsProps {
   /** 所属 pane 的有效 session，包含已就绪的草稿预热。 */
   sessionId: string | null;
   paneId?: string;
+  /** 启动页已有内置入口的插件，不在应用插件区重复列出。 */
+  excludedPluginIds: readonly string[];
   onOpenPluginUi: (request: OpenPluginUiSideTabRequest) => void;
   /** 菜单复用标准菜单项；空白页与内置应用共用 SidePaneLauncherRow。 */
   variant?: "launcher" | "menu";
@@ -113,14 +115,12 @@ export function PluginUiLauncherItems(props: PluginUiLauncherItemsProps) {
         const actionLabel = intl.formatMessage({
           id: isBusy
             ? "common.loading"
-            : !item.installed
-              ? "settings.plugins.store.install"
-              : !item.info?.enabled
-                ? "settings.plugins.store.menu.enable"
-                : "settings.plugins.store.ui.open",
+            : !item.info?.enabled
+              ? "settings.plugins.store.menu.enable"
+              : "settings.plugins.store.ui.open",
         });
         const open = async () => {
-          if (!item.installed || !item.info?.enabled) {
+          if (!item.info?.enabled) {
             void prepare(item);
             return;
           }
@@ -157,7 +157,7 @@ export function PluginUiLauncherItems(props: PluginUiLauncherItemsProps) {
               key={itemId}
               data-side-pane-add-item={itemId}
               onSelect={(event) => {
-                if (!item.installed || !item.info?.enabled) event.preventDefault();
+                if (!item.info?.enabled) event.preventDefault();
                 void open();
               }}
               disabled={isBusy}

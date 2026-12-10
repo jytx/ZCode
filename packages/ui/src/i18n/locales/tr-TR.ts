@@ -2366,7 +2366,7 @@ const trTR: Record<string, string> = {
   "sidePane.launcher.browser": "Web sitelerinde gezinin ve uygulamaları önizleyin.",
   "sidePane.launcher.developer-tools": "Uygulamayı inceleyin ve hatalarını ayıklayın.",
   "sidePane.launcher.viewAllPlugins": "Tüm eklentileri görüntüle",
-  "sidePane.launcher.empty": "Henüz önerilen uygulama eklentisi yok",
+  "sidePane.launcher.empty": "Henüz yüklenmiş uygulama eklentisi yok",
   "sidePane.openFile": "Dosya aç",
   "sidePane.openFileDescription": "Geçerli çalışma alanından bir dosyayı yan panelde açın.",
   "sidePane.openFilePlaceholder": "Geçerli çalışma alanında dosya ara...",

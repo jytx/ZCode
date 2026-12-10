@@ -1891,7 +1891,7 @@ const ruRU: Record<string, string> = {
   "sidePane.launcher.browser": "Просматривать сайты и приложения.",
   "sidePane.launcher.developer-tools": "Инспектировать и отлаживать приложение.",
   "sidePane.launcher.viewAllPlugins": "Все плагины",
-  "sidePane.launcher.empty": "Рекомендуемых плагинов приложений пока нет",
+  "sidePane.launcher.empty": "Установленных плагинов приложений пока нет",
   "sidePane.openFile": "Открыть файл",
   "sidePane.openFileDescription": "Открыть файл текущего рабочего пространства в боковой панели.",
   "sidePane.openFilePlaceholder": "Поиск файлов в текущем рабочем пространстве...",

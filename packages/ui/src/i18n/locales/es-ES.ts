@@ -2396,7 +2396,7 @@ const esES: Record<string, string> = {
   "sidePane.launcher.browser": "Navega por sitios web y previsualiza apps.",
   "sidePane.launcher.developer-tools": "Inspecciona y depura la app.",
   "sidePane.launcher.viewAllPlugins": "Ver todos los plugins",
-  "sidePane.launcher.empty": "Aún no hay plugins de apps recomendados",
+  "sidePane.launcher.empty": "Aún no hay plugins de apps instalados",
   "sidePane.openFile": "Abrir archivo",
   "sidePane.openFileDescription":
     "Abre un archivo del espacio de trabajo actual en el panel lateral.",

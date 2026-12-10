@@ -54,7 +54,7 @@ Sites 面板是官方插件 `zcode-site` 自带的 UI plugin（MCP Apps），用
 
 ## 打开与生命周期
 
-- 面板只能手动打开，部署后不自动打开详情。入口有两个：侧栏「打开标签页」的内置入口「部署」（宿主写死插件 `zcode-site@zcode-plugins-official`，排在「辅助对话」前，见 `animatedSidePanePanelModel.ts`；不需要配 `uiPluginRecommendations`，配了会在「应用插件」里重复出现）；以及插件市场的「打开 UI」。草稿会话和远端工作区没有入口。中文界面名称为「部署」，英文为「Sites」。
+- 面板只能手动打开，部署后不自动打开详情。入口有两个：侧栏「打开标签页」的内置入口「部署」（宿主写死插件 `zcode-site@zcode-plugins-official`，排在「辅助对话」前，见 `animatedSidePanePanelModel.ts`；启动页应用插件区显式排除该插件，不会与内置入口重复，见 `docs/plugins/plugin-market-interactions-scope.md` 2026-12-10 修订）；以及插件市场的「打开 UI」。草稿会话和远端工作区没有入口。中文界面名称为「部署」，英文为「Sites」。
 - 只在 ZCode Desktop 的本地工作区可用。远程工作区（SSH / WSL / Docker）、Web 和手机打开时，宿主提示不支持；这些场景只用 CLI 部署。
 - 面板实例按 workspace / session 隔离。当前页面和选中站点经 `ui/set-widget-state` 保存，切换会话后恢复，应用重启后回到列表。
 - 主题和语言读 `hostContext.theme`、`hostContext.locale`，变化时只重绘，不重新请求数据。
