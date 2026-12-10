@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   appCreateSessionInputSchema,
   appListSessionsResultSchema,
+  appOpenSessionInputSchema,
   listProjectsResultSchema,
   listSessionsResultSchema,
   appProjectRefSchema,
@@ -172,5 +173,24 @@ describe("session-control public wire contracts", () => {
         delivery: "none",
       }).success,
     ).toBe(false);
+  });
+  it("会话目标端口放行宿主自己生成的导入会话 id，工具面仍然严格", () => {
+    // 导入 Claude Code 历史时生成的 id 不是 sess_/session_ 形式（claude-import-<digest>）。
+    // 那些会话能被列出来、能被侧栏打开，却过不了 app-control 的端口——那是扩展能力
+    // 比内部能力窄的缺口，端口面必须放行。
+    expect(
+      appOpenSessionInputSchema.safeParse({
+        sessionId: "claude-import-e8053ac7a2bb650da1557325",
+      }).success,
+    ).toBe(true);
+    expect(
+      appOpenSessionInputSchema.safeParse({ sessionId: "sess_1a2b3c4d" }).success,
+    ).toBe(true);
+    // 工具面（模型）保持严格：挡掉 dummy 这类占位值，当场报「id 形态不对」，
+    // 而不是让它一路走到授权才被拒、错误只说越权。
+    expect(appOpenSessionInputSchema.tool.safeParse({ sessionId: "dummy" }).success).toBe(false);
+    expect(appOpenSessionInputSchema.tool.safeParse({ sessionId: "sess_1a2b3c4d" }).success).toBe(
+      true,
+    );
   });
 });

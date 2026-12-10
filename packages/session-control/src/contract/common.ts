@@ -129,7 +129,14 @@ export function withSessionTarget<
   const port = z
     .strictObject({
       session: ref.optional(),
-      sessionId: sessionIdSchema.optional(),
+      // 端口面用通用标识符，不用模型工具那套前缀白名单：端口的调用方是宿主内部与
+      // 可信客户端，会话 id 的形态由宿主自己产生——除 sess_/session_ 外，还有导入
+      // Claude Code 历史时生成的 claude-import-<digest>
+      // （services/session/claude-native/buildImportedClaudeTaskFile.ts）。那些会话能被
+      // 列出来、能被侧栏打开，却过不了这里的端口，属于扩展能力比内部能力窄的缺口。
+      // 工具面仍然严格：模型会传 "dummy" 之类占位值，需要当场报出「id 形态不对」，
+      // 而不是让它一路走到授权才被拒、错误只说越权。
+      sessionId: identifierSchema.optional(),
       ...shape,
       ...(portOnly as P),
     })
