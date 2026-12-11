@@ -112,6 +112,8 @@ const TEXTS = {
   grantDenied: { zh: "没有完成授权，任务列表仍不可用。", en: "Authorization was not completed; the task list is still unavailable." },
   grantFailed: { zh: "授权请求没有成功（{detail}）。", en: "The authorization request failed ({detail})." },
   openForbidden: { zh: "远程工作区的任务暂时不能从这里打开。", en: "Tasks in remote workspaces cannot be opened from here yet." },
+  remoteOnly: { zh: "远程项目的任务只能从左侧栏打开。", en: "Tasks in remote projects can only be opened from the sidebar." },
+  remoteOffline: { zh: "远程项目当前离线，连不上。", en: "The remote project is offline right now." },
   openUnavailable: { zh: "没能打开这个任务（{detail}）。", en: "Couldn't open this task ({detail})." },
   openFailed: { zh: "打开失败：{detail}", en: "Failed to open: {detail}" },
   bridgeFailed: { zh: "面板没有连上宿主：{detail}", en: "The panel could not reach the host: {detail}" },

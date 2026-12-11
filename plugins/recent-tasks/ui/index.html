@@ -144,6 +144,7 @@
       retry: "重试", staleExtension: "扩展代码还是旧版本，请重启 ZCode 后再打开本面板。",
       noStateResource: "没有找到任务列表数据，请重启 ZCode 后再打开本面板。", bridgeFailed: "面板没有连上宿主：{detail}",
       unread: "未读", read: "已读",
+      remoteOnly: "远程项目的任务只能从左侧栏打开。", remoteOffline: "远程项目当前离线，连不上。",
     },
     en: {
       title: "Recent tasks", search: "Search titles or folders", showArchived: "Show archived", count: "{n} tasks",
@@ -157,6 +158,8 @@
       noStateResource: "The task list data was not found. Restart ZCode and reopen this panel.",
       bridgeFailed: "The panel could not reach the host: {detail}",
       unread: "Unread", read: "Read",
+      remoteOnly: "Tasks in remote projects can only be opened from the sidebar.",
+      remoteOffline: "The remote project is offline right now.",
     },
   };
 
@@ -401,6 +404,8 @@
   function renderRow(task) {
     const row = el("li", "row", null);
     row.dataset.sessionId = task.sessionId;
+    // 远端任务打不开（app-control 单 Host 绑定，扩展连的是本机 host）：行上记一笔，点击时直接说清。
+    if (task.remote) row.dataset.remote = task.offline ? "offline" : "online";
     const tags = taskTags(task);
     const head = el("span", "row-head", null);
     head.appendChild(renderDotSlot(task));
@@ -531,12 +536,21 @@
    *
    * 同一时刻只允许一条在打开：宿主那边的打开要一秒多（它每次都要全量读一遍项目树），
    * 连点只会把等待叠加得更久，还会让导航互相顶掉。
+   *
+   * 远端任务例外：宿主那边必然拒，所以直接说清原因，不发注定失败的调用。
    * @param {MouseEvent} event
    */
   async function onListClick(event) {
     const target = /** @type {HTMLElement} */ (event.target);
-    const sessionId = target.closest("[data-session-id]")?.dataset.sessionId;
+    const row = target.closest("[data-session-id]");
+    const sessionId = row?.dataset.sessionId;
     if (!sessionId) return;
+    const remote = row.dataset.remote;
+    if (remote) {
+      state.notice = { key: remote === "offline" ? "remoteOffline" : "remoteOnly" };
+      render();
+      return;
+    }
     if (state.openingSessionId === sessionId) return;
     state.openingSessionId = sessionId;
     render();

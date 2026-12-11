@@ -55,6 +55,7 @@
       retry: "重试", staleExtension: "扩展代码还是旧版本，请重启 ZCode 后再打开本面板。",
       noStateResource: "没有找到任务列表数据，请重启 ZCode 后再打开本面板。", bridgeFailed: "面板没有连上宿主：{detail}",
       unread: "未读", read: "已读",
+      remoteOnly: "远程项目的任务只能从左侧栏打开。", remoteOffline: "远程项目当前离线，连不上。",
     },
     en: {
       title: "Recent tasks", search: "Search titles or folders", showArchived: "Show archived", count: "{n} tasks",
@@ -68,6 +69,8 @@
       noStateResource: "The task list data was not found. Restart ZCode and reopen this panel.",
       bridgeFailed: "The panel could not reach the host: {detail}",
       unread: "Unread", read: "Read",
+      remoteOnly: "Tasks in remote projects can only be opened from the sidebar.",
+      remoteOffline: "The remote project is offline right now.",
     },
   };
 

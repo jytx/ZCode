@@ -196,6 +196,26 @@ const cases = [
     assert.equal(rowAt(doc, 1).className.includes("opening"), false, "结束后恢复原样");
   }],
 
+  ["远端任务点了直接说明原因，不发注定失败的调用", async () => {
+    // 宿主那边必然拒：app-control 是单 Host 绑定模型，扩展连的是本机 host。
+    const flat = [
+      row("a", "本地任务", "idle"),
+      row("b", "远程任务", "idle", { remote: true }),
+      row("c", "离线远程任务", "idle", { remote: true, offline: true }),
+    ];
+    const { page, doc } = await mount({ model: model({ flat }), tools: { openTask: () => OK } });
+    rowAt(doc, 1).dispatch("click");
+    await settle();
+    assert.equal(noticeText(doc), "远程项目的任务只能从左侧栏打开。");
+    assert.deepEqual(toolCalls(page, "openTask"), [], "远端任务不发起调用");
+    rowAt(doc, 2).dispatch("click");
+    await settle();
+    assert.equal(noticeText(doc), "远程项目当前离线，连不上。");
+    rowAt(doc, 0).dispatch("click");
+    await settle();
+    assert.deepEqual(toolCalls(page, "openTask"), [["callTool", "openTask", { sessionId: "a" }]]);
+  }],
+
   ["点一行就打开它", async () => {
     const { page, doc } = await mount({ model: model(), tools: { openTask: () => OK } });
     rowAt(doc, 1).dispatch("click");

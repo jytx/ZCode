@@ -110,6 +110,8 @@
   function renderRow(task) {
     const row = el("li", "row", null);
     row.dataset.sessionId = task.sessionId;
+    // 远端任务打不开（app-control 单 Host 绑定，扩展连的是本机 host）：行上记一笔，点击时直接说清。
+    if (task.remote) row.dataset.remote = task.offline ? "offline" : "online";
     const tags = taskTags(task);
     const head = el("span", "row-head", null);
     head.appendChild(renderDotSlot(task));
@@ -240,12 +242,21 @@
    *
    * 同一时刻只允许一条在打开：宿主那边的打开要一秒多（它每次都要全量读一遍项目树），
    * 连点只会把等待叠加得更久，还会让导航互相顶掉。
+   *
+   * 远端任务例外：宿主那边必然拒，所以直接说清原因，不发注定失败的调用。
    * @param {MouseEvent} event
    */
   async function onListClick(event) {
     const target = /** @type {HTMLElement} */ (event.target);
-    const sessionId = target.closest("[data-session-id]")?.dataset.sessionId;
+    const row = target.closest("[data-session-id]");
+    const sessionId = row?.dataset.sessionId;
     if (!sessionId) return;
+    const remote = row.dataset.remote;
+    if (remote) {
+      state.notice = { key: remote === "offline" ? "remoteOffline" : "remoteOnly" };
+      render();
+      return;
+    }
     if (state.openingSessionId === sessionId) return;
     state.openingSessionId = sessionId;
     render();

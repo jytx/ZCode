@@ -208,6 +208,7 @@ export const model = (options) => {
       today: "今天", recent: "3天内", older: "更早",
       groupCount: "{n} 个", untitled: "未命名任务", pinned: "置顶", remote: "远程", offline: "离线",
       unseen: "有新进展", unread: "未读", read: "已读", lastOpened: "上次看的", running: "运行中", attention: "待处理", justNow: "刚刚",
+      remoteOnly: "远程项目的任务只能从左侧栏打开。", remoteOffline: "远程项目当前离线，连不上。",
       connecting: "正在读取任务列表…", emptyTitle: "没有任务", emptyHint: "新任务会自动出现在这里。", noMatch: "没有匹配的任务",
       truncated: "任务较多，只列出最近的一部分。", needGrant: "需要授权后才能读取任务列表，并从中跳转到任务。", grant: "授权",
       listFailed: "任务列表暂时读不到（{code}）。", retry: "重试", grantDenied: "没有完成授权，任务列表仍不可用。",
